@@ -23,11 +23,12 @@
  * without it or rendering that section empty, never a 500. This is
  * public-content rendering, not auth; auth elsewhere still fails closed.
  *
- * DESIGN: see src/layouts/PublicLayout.astro. Gold hero → paper meetings →
- * ink games band → paper officers → gold footer; hard cuts between grounds.
+ * DESIGN: see src/layouts/PublicLayout.astro. A cobalt hero over the
+ * bar-chart city, then a bento grid: the featured meeting, the meeting
+ * count, one tile per public game, every meeting, photos (when there are
+ * any), who runs it, and the sign-in tile.
  */
 import PublicLayout from '../layouts/PublicLayout.astro';
-import WaveTitle from '../components/WaveTitle.astro';
 import { supabaseAdmin } from '../lib/supabase';
 import { PUBLIC_SUPABASE_URL } from '../lib/env';
 import { getSession } from '../lib/auth';
@@ -264,16 +265,6 @@ const games = ACTIVITIES.filter((a) => a.audience === 'public').map((a) => {
 
 const officerTotal = member ? officers.length : (officerCount ?? 0);
 
-/* The ticker tape: facts already on this page, nothing else. Decorative
-   (aria-hidden); the same facts are readable in the sections below. */
-const tickerItems = [
-  `Meetings ${schoolYear}`,
-  `${pastEvents.length} ${pastEvents.length === 1 ? 'meeting' : 'meetings'} so far`,
-  ...games.map((g) => g.title),
-  ...shown.slice(0, 3).map((e) => e.title),
-  'Archbishop Mitty High School',
-  'San Jose, California',
-];
 ---
 <PublicLayout
   title="Mitty Business Club"
@@ -285,122 +276,102 @@ const tickerItems = [
     </defs>
   </svg>
 
-  <!-- ── Hero: the gold plane ─────────────────────────────────────────── -->
-  <header class="hero on-gold" data-wave-area>
-    <nav class="wrap bar" aria-label="Site">
-      <a class="mark" href="/about" aria-label="Mitty Business Club, about">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#crown"/></svg>
-        <span>Mitty Business Club</span>
-      </a>
-      <a class="bar__link hide-sm" href="/meetings">Meetings</a>
-      {member
-        ? <a class="btn btn--sm" href="/">Open the portal</a>
-        : <a class="btn btn--sm" href="/login">Sign in</a>}
-    </nav>
+  <nav class="bar" aria-label="Site">
+    <a class="mark" href="/about" aria-label="Mitty Business Club, about">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#crown"/></svg>
+      <span>Mitty Business Club</span>
+    </a>
+    <a class="bar__link" href="/meetings">Meetings</a>
+    {member
+      ? <a class="btn btn--sm" href="/">Open the portal</a>
+      : <a class="btn btn--sm" href="/login">Sign in</a>}
+  </nav>
 
-    <div class="wrap hero__body">
-      <p class="hero__school">Archbishop Mitty High School, San Jose</p>
-      <WaveTitle lines={['Mitty', 'Business', 'Club']} class="hero__title" />
-
-      <div class="hero__foot">
-        <p class="hero__lede fade-late">
-          The student-run business club at Archbishop Mitty. Here&rsquo;s every
-          meeting we&rsquo;ve held this year, the games we played at them, and
-          who runs the club.
-        </p>
-
-        {feature && (
-          <a class="next fade-late" href={`/meetings/${feature.ev.id}`}>
-            <span class="next__kind">
-              {nextEvent && <span class="live" aria-hidden="true"></span>}
-              {feature.kind}
-            </span>
-            <span class="heading next__title">{feature.ev.title}</span>
-            <span class="next__when">
-              {longDate(feature.ev.start_time)}, {timeOf(feature.ev.start_time)}
-            </span>
-            <span class="next__go">See the meeting</span>
-          </a>
-        )}
-      </div>
-    </div>
+  <!-- ── Hero: text in front of the city ──────────────────────────────── -->
+  <header class="hero">
+    <span class="chip after-title"><i></i>Archbishop Mitty High School, San Jose</span>
+    <h1 class="title hero__title">
+      <span><span>Mitty</span></span>
+      <span><span>Business</span></span>
+      <span><span>Club</span></span>
+    </h1>
+    <p class="hero__lede after-title">
+      The student-run business club at Archbishop Mitty. Here&rsquo;s every
+      meeting we&rsquo;ve held this year, the games we played at them, and who
+      runs the club.
+    </p>
   </header>
 
-  {tickerItems.length > 0 && (
-    <div class="tk" data-ticker aria-hidden="true">
-      <div class="tk__track">
-        {[0, 1].map(() => (
-          <span class="tk__run">
-            {tickerItems.map((t) => (
-              <span class="tk__item">
-                <svg class="tk__crown" viewBox="0 0 64 64"><use href="#crown"/></svg>
-                {t}
-              </span>
-            ))}
-          </span>
-        ))}
-      </div>
+  <!-- ── The bento ────────────────────────────────────────────────────── -->
+  <main class="bento">
+    {feature && (
+      <a class="tile t-feature" href={`/meetings/${feature.ev.id}`} data-reveal>
+        <span class="k">
+          {nextEvent && <span class="live" aria-hidden="true"></span>}
+          {feature.kind}: {longDate(feature.ev.start_time)}, {timeOf(feature.ev.start_time)}
+        </span>
+        <h2>{feature.ev.title}</h2>
+        {'recap' in feature.ev && hasText((feature.ev as EventRow).recap) && (
+          <p class="t-feature__recap">{paras((feature.ev as EventRow).recap ?? '')[0]}</p>
+        )}
+        <span class="btn btn--sun">See the meeting</span>
+      </a>
+    )}
+
+    <div class:list={['tile', 't-count', { 't-count--wide': !feature }]} data-reveal>
+      <span class="k">Meetings so far, {schoolYear}</span>
+      <span class="t-count__n">{pastEvents.length}</span>
     </div>
-  )}
 
-  <main>
-    <!-- ── Meetings ─────────────────────────────────────────────────────── -->
-    <section class="wrap block" aria-labelledby="meetings-h">
-      <div class="block__head" data-reveal>
-        <h2 class="heading block__title" id="meetings-h">Meetings, {schoolYear}</h2>
-        <p class="block__note">
-          {pastEvents.length === 0
-            ? 'Our first meeting is coming up. It will show up here once it happens.'
-            : `${pastEvents.length} ${pastEvents.length === 1 ? 'meeting' : 'meetings'} so far. Each one has its own page.`}
-        </p>
+    {games.map((g) => (
+      <article class:list={['tile', 't-game', `t-game--of${Math.min(games.length, 3)}`]} data-reveal>
+        {g.at && (
+          <span class="k">Played {fmt(g.at.start_time, { month: 'short', day: 'numeric' })} at the {g.at.title}</span>
+        )}
+        <h2>{g.title}</h2>
+        <p>{g.summary}</p>
+        <a class="btn btn--blue" href={`/activities/${g.slug}/`}>Open {g.title}</a>
+      </article>
+    ))}
+
+    <section class="tile t-meetings" aria-labelledby="meetings-h" data-reveal>
+      <div class="t-head">
+        <h2 id="meetings-h">Every meeting</h2>
+        <a class="btn btn--line btn--sm" href="/meetings">All meetings</a>
       </div>
-
-      {shown.length > 0 && (
-        <ol class="mlist rule-in" data-reveal>
+      {shown.length === 0 ? (
+        <p class="t-empty">Our first meeting is coming up. It will show up here once it happens.</p>
+      ) : (
+        <ol class="mgrid">
           {shown.map((e) => {
-            const eventPhotos = photosByEvent.get(e.id) ?? [];
+            const cover = (photosByEvent.get(e.id) ?? [])[0];
+            const more = (photosByEvent.get(e.id) ?? []).length;
             return (
-              <li class="mrow" data-reveal>
-                <a class="mrow__link" href={`/meetings/${e.id}`}>
-                  <span class="mrow__date" aria-hidden="true">
-                    <span class="mrow__month">{fmt(e.start_time, { month: 'short' })}</span>
-                    <span class="mrow__day"><span>{fmt(e.start_time, { day: 'numeric' })}</span></span>
+              <li>
+                <a class="mcard" href={`/meetings/${e.id}`}>
+                  {cover && (
+                    <img class="mcard__img" src={photoUrl(cover.storage_path)} alt={cover.caption ?? ''} loading="lazy" decoding="async" width="400" height="300" />
+                  )}
+                  <span class="mcard__m">{fmt(e.start_time, { month: 'short' })}</span>
+                  <span class="mcard__d">{fmt(e.start_time, { day: 'numeric' })}</span>
+                  <span class="mcard__t">{e.title}</span>
+                  <span class="mcard__r">
+                    {hasText(e.recap)
+                      ? paras(e.recap)[0]
+                      : `${isMeeting(e.category) ? '' : `${catLabel(e.category)}, `}${fmt(e.start_time, { weekday: 'short' })}, ${timeOf(e.start_time)}`}
                   </span>
-                  <span class="mrow__text">
-                    <span class="heading mrow__title">{e.title}</span>
-                    <span class="mrow__meta">
-                      {isMeeting(e.category) ? '' : `${catLabel(e.category)}, `}{fmt(e.start_time, { weekday: 'long' })}, {timeOf(e.start_time)}
-                    </span>
-                    {hasText(e.recap) && (
-                      <span class="mrow__recap">
-                        {paras(e.recap).map((p) => <span class="mrow__p">{p}</span>)}
-                      </span>
-                    )}
-                  </span>
-                  <svg class="mrow__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  {more > 0 && <span class="mcard__p">{more} {more === 1 ? 'photo' : 'photos'}</span>}
                 </a>
-                {eventPhotos.length > 0 && (
-                  <div class="shots" role="group" aria-label={`Photos from ${e.title}`}>
-                    {eventPhotos.map((p) => (
-                      <figure class="shot">
-                        <img src={photoUrl(p.storage_path)} alt={p.caption ?? ''} loading="lazy" decoding="async" width="800" height="600" />
-                        {hasText(p.caption) && <figcaption>{p.caption}</figcaption>}
-                      </figure>
-                    ))}
-                  </div>
-                )}
               </li>
             );
           })}
         </ol>
       )}
-
-      <p class="block__more" data-reveal><a class="btn btn--line" href="/meetings">All meetings</a></p>
     </section>
 
     {unattached.length > 0 && (
-      <section class="wrap block block--tight" aria-labelledby="around-h">
-        <h2 class="heading block__title" id="around-h">Around the club</h2>
+      <section class="tile t-photos" aria-labelledby="photos-h" data-reveal>
+        <h2 id="photos-h">Around the club</h2>
         <div class="rail" tabindex="0" role="region" aria-label="Photos, scrolls sideways">
           {unattached.map((p) => (
             <figure class="shot">
@@ -412,287 +383,146 @@ const tickerItems = [
       </section>
     )}
 
-    <!-- ── Games: the ink band ──────────────────────────────────────────── -->
-    {games.length > 0 && (
-      <section class="games" aria-labelledby="games-h">
-        <div class="wrap">
-          <div class="block__head" data-reveal>
-            <h2 class="heading block__title" id="games-h">Games from our meetings</h2>
-            <p class="block__note">Teams played these at our meetings, and they still run here.</p>
-          </div>
-          <ul class="glist">
-            {games.map((g) => (
-              <li class="game" data-reveal>
-                <h3 class="heading game__title">{g.title}</h3>
-                <p class="game__sum">{g.summary}</p>
-                {g.at && (
-                  <p class="game__at">
-                    Played at the {g.at.title}, {fmt(g.at.start_time, { month: 'long', day: 'numeric' })}
-                  </p>
-                )}
-                <a class="btn btn--gold game__go" href={`/activities/${g.slug}/`}>
-                  Open {g.title}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-    )}
-
-    <!-- ── Officers ─────────────────────────────────────────────────────── -->
-    <section class="wrap block" aria-labelledby="who-h">
-      <div class="block__head" data-reveal>
-        <h2 class="heading block__title" id="who-h">Who runs it</h2>
-        <p class="block__note">
-          {officerTotal > 0
-            ? `${officerTotal} student ${officerTotal === 1 ? 'officer runs' : 'officers run'} the club.`
-            : 'Student officers run the club.'}
-          {!member && ' Their names are for members only: sign in with your school Google account to see them.'}
-        </p>
-      </div>
-
+    <section class:list={['tile', 't-who', { 't-who--list': member && officers.length > 0 }]} aria-labelledby="who-h" data-reveal>
+      <span class="k">Who runs it</span>
+      <h2 id="who-h">
+        {officerTotal > 0
+          ? `${officerTotal} student ${officerTotal === 1 ? 'officer' : 'officers'}`
+          : 'Student officers'}
+      </h2>
       {member ? (
         officers.length > 0 && (
-          <ul class="olist rule-in" data-reveal>
+          <ul class="olist">
             {officers.map((o) => (
               <li class="officer">
                 <span class="officer__ini" aria-hidden="true">{initialsOf(o.name)}</span>
                 <span class="officer__id">
-                  <span class="heading officer__name">{o.name ?? 'Officer'}</span>
+                  <span class="officer__name">{o.name ?? 'Officer'}</span>
                   <span class="officer__role">{roleLabel(o.role)}</span>
                 </span>
-                {hasText(o.bio) && (
-                  <div class="officer__bio">{paras(o.bio).map((p) => <p>{p}</p>)}</div>
-                )}
+                {hasText(o.bio) && <p class="officer__bio">{paras(o.bio)[0]}</p>}
               </li>
             ))}
           </ul>
         )
       ) : (
-        <p class="block__more" data-reveal><a class="btn" href="/login?next=%2Fabout">Sign in to see the officers</a></p>
+        <>
+          <p>Their names are for members only: sign in with your school Google account to see them.</p>
+          <a class="btn btn--sun" href="/login?next=%2Fabout">Sign in to see the officers</a>
+        </>
       )}
+    </section>
+
+    <section class:list={['tile', 't-cta', { 't-cta--wide': member && officers.length > 0 }]} aria-labelledby="cta-h" data-reveal>
+      <h2 id="cta-h">Come see for yourself.</h2>
+      <div class="t-cta__acts">
+        {member
+          ? <a class="btn btn--ink" href="/meetings">See upcoming meetings</a>
+          : <a class="btn btn--ink" href="/login">Sign in with your school account</a>}
+        <a class="btn btn--line" href="https://www.mitty.com/student-activities/clubs" target="_blank" rel="noopener">
+          Mitty&rsquo;s clubs page<span class="sr-only"> (opens in a new tab)</span>
+        </a>
+      </div>
     </section>
   </main>
 
-  <!-- ── Footer: the gold plane again ─────────────────────────────────── -->
-  <footer class="foot on-gold">
-    <div class="wrap">
-      <h2 class="display foot__title" data-reveal>Come see for yourself.</h2>
-      <div class="foot__actions">
-        {member
-          ? <a class="btn" href="/meetings">See upcoming meetings</a>
-          : <a class="btn" href="/login">Sign in with your school account</a>}
-        <a
-          class="btn btn--line"
-          href="https://www.mitty.com/student-activities/clubs"
-          target="_blank"
-          rel="noopener"
-        >Mitty&rsquo;s clubs page<span class="sr-only"> (opens in a new tab)</span></a>
-      </div>
-      <p class="foot__small">
-        Mitty Business Club at Archbishop Mitty High School, San Jose, California.
-      </p>
-    </div>
-  </footer>
+  <p class="small">Mitty Business Club at Archbishop Mitty High School, San Jose, California.</p>
 </PublicLayout>
 
 <style>
   /* ── Hero ── */
-  .hero{padding-bottom:clamp(36px,6vw,80px)}
-  .hero__body{padding-top:clamp(24px,5vw,64px)}
-  .hero__school{
-    font-weight:560;font-size:var(--fs-lead);color:var(--on-gold-2);
-    margin-bottom:clamp(14px,2vw,24px);
+  .hero{
+    min-height:calc(100svh - 86px);
+    display:flex;flex-direction:column;justify-content:flex-end;
+    padding-bottom:clamp(28px,6vh,64px);
   }
-  :global(.hero__title){font-size:var(--fs-display)}
-  .hero__foot{
-    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-    gap:clamp(24px,5vw,72px);align-items:end;
-    margin-top:clamp(28px,4.5vw,56px);
-  }
-  .hero__lede{font-size:var(--fs-lead);line-height:1.5;max-width:34ch;font-weight:460}
-  @media (max-width:820px){
-    .hero__foot{grid-template-columns:1fr}
+  .hero__title{font-size:clamp(3.6rem,19vw,11rem);margin:18px 0 22px;max-width:10ch}
+  .hero__lede{font-size:clamp(1.1rem,1rem + .45vw,1.35rem);max-width:36ch;color:var(--soft)}
+
+  /* ── Bento: six columns, tiles span by role ── */
+  .bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+  a.tile{text-decoration:none;transition:transform 400ms var(--ease)}
+  @media (hover:hover) and (prefers-reduced-motion:no-preference){
+    a.tile:hover{transform:translateY(-4px)}
   }
 
-  /* The featured meeting: an ink panel on the gold plane. */
-  .next{
-    display:grid;gap:6px;justify-self:end;width:min(100%,420px);
-    padding:22px 24px 24px;
-    background:var(--on-gold);color:var(--gold);
-    text-decoration:none;
-    transition:transform var(--t-fast) var(--ease-out);
-  }
-  .next:hover{transform:translateY(-4px)}
-  .next:hover .next__go{text-decoration-thickness:3px}
-  .next:focus-visible{outline-color:var(--on-gold)}
-  .next__kind{font-size:var(--fs-sm);font-weight:600;color:#D8CB8A;display:flex;align-items:center;gap:8px}
-  /* An upcoming meeting gets a live dot. */
-  .live{position:relative;width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none}
+  .t-feature{grid-column:span 4;background:var(--ink);color:var(--white);display:flex;flex-direction:column;gap:10px;min-height:250px}
+  .t-feature .k{color:var(--sun);display:flex;align-items:center;gap:8px}
+  .t-feature h2{font-size:clamp(2rem,1.2rem + 2.6vw,3.6rem)}
+  .t-feature__recap{color:var(--soft);max-width:52ch}
+  .t-feature .btn{margin-top:auto;align-self:flex-start}
+  .t-feature:hover .btn{background:var(--white)}
+  .live{position:relative;width:8px;height:8px;border-radius:50%;background:var(--sun);flex:none}
   @media (prefers-reduced-motion:no-preference){
-    .live::after{
-      content:"";position:absolute;inset:0;border-radius:50%;background:var(--gold);
-      animation:ping 1800ms cubic-bezier(.16,1,.3,1) infinite;
-    }
+    .live::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--sun);animation:ping 1800ms var(--ease) infinite}
   }
   @keyframes ping{from{transform:scale(1);opacity:.7}to{transform:scale(3.2);opacity:0}}
-  .next__title{font-size:var(--fs-h3);color:#F6F5F0;margin-top:2px}
-  .next__when{color:#D4D0C0}
-  .next__go{
-    margin-top:12px;font-weight:640;color:var(--gold);
-    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.3em;
-  }
-  @media (max-width:820px){ .next{justify-self:stretch;width:100%} }
 
-  /* ── The ticker tape (decorative; see PublicLayout for its motion) ── */
-  .tk{
-    background:var(--on-gold);color:var(--gold);overflow:hidden;
-    border-top:2px solid var(--on-gold);
-    padding:clamp(14px,1.8vw,22px) 0;
-  }
-  .tk__track{display:flex;width:max-content;will-change:transform}
-  .tk__run{display:flex;flex:none}
-  .tk__item{
-    display:inline-flex;align-items:center;gap:.55em;padding-right:1.1em;white-space:nowrap;
-    font-size:clamp(1.25rem,.9rem + 1.6vw,2.25rem);font-weight:760;font-stretch:116%;letter-spacing:-.02em;line-height:1;
-  }
-  .tk__crown{width:.8em;height:.8em;flex:none;color:#F6F5F0;opacity:.9}
+  .t-count{grid-column:span 2;background:var(--sun);display:flex;flex-direction:column;justify-content:space-between;gap:16px}
+  .t-count--wide{grid-column:span 6}
+  .t-count__n{font-size:clamp(5rem,9vw,8.5rem);font-weight:800;line-height:.8;letter-spacing:-.06em;font-variant-numeric:tabular-nums}
 
-  /* ── Sections on paper ── */
-  .block{padding-top:clamp(56px,8vw,112px);padding-bottom:clamp(16px,2vw,24px)}
-  .block--tight{padding-top:clamp(36px,5vw,64px)}
-  .block__head{
-    display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);
-    gap:12px clamp(24px,5vw,72px);align-items:end;
-    padding-bottom:clamp(18px,2.4vw,28px);
-  }
-  .block__title{font-size:var(--fs-h2)}
-  .block__note{color:var(--muted);max-width:46ch}
-  @media (max-width:820px){ .block__head{grid-template-columns:1fr} }
-  .block__more{margin-top:clamp(24px,3vw,36px)}
+  .t-game{display:flex;flex-direction:column;gap:10px;min-height:290px}
+  .t-game--of1{grid-column:span 6}
+  .t-game--of2{grid-column:span 3}
+  .t-game--of3{grid-column:span 2}
+  .t-game h2{font-size:clamp(1.9rem,1.2rem + 2vw,3rem)}
+  .t-game p{color:var(--tile-text);max-width:46ch}
+  .t-game .btn{margin-top:auto;align-self:flex-start}
 
-  /* Meetings: one row per meeting, the whole row is the link. */
-  .mrow{border-bottom:1px solid var(--line)}
-  .mrow__link{
-    display:grid;grid-template-columns:4.5rem minmax(0,1fr) 24px;
-    gap:clamp(14px,3vw,36px);align-items:start;
-    padding:clamp(18px,2.4vw,26px) 4px;
-    text-decoration:none;color:inherit;
-    transition:background-color var(--t-fast) var(--ease-out);
+  .t-meetings{grid-column:span 6}
+  .t-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .t-empty{margin-top:12px;color:var(--tile-text)}
+  .mgrid{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+  .mcard{
+    display:flex;flex-direction:column;gap:4px;height:100%;
+    padding:16px;border-radius:16px;background:var(--chip);
+    text-decoration:none;color:var(--ink);
+    transition:background-color 250ms var(--ease),transform 250ms var(--ease);
   }
-  .mrow__link:hover{background:var(--panel)}
-  .mrow__link:hover .mrow__title{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.18em}
-  .mrow__date{display:grid;line-height:1;font-variant-numeric:tabular-nums}
-  .mrow__month{font-size:var(--fs-sm);font-weight:600;color:var(--gold-ink)}
-  .mrow__day{font-size:2.5rem;font-weight:780;font-stretch:112%;letter-spacing:-.03em;margin-top:4px;overflow:hidden;padding-bottom:.04em}
-  .mrow__day > span{display:inline-block}
-  @media screen and (prefers-reduced-motion:no-preference){
-    :global(.js) .mrow[data-reveal] .mrow__day > span{transform:translateY(105%);transition:transform 900ms var(--ease-out) calc(var(--d,0ms) + 140ms)}
-    :global(.js) .mrow[data-reveal].in .mrow__day > span{transform:none}
-  }
-  .mrow__text{display:grid;gap:4px;min-width:0}
-  .mrow__title{font-size:var(--fs-h3)}
-  .mrow__meta{color:var(--muted);font-size:.9688rem}
-  .mrow__recap{display:grid;gap:8px;margin-top:8px;max-width:62ch}
-  .mrow__chev{width:22px;height:22px;margin-top:8px;color:var(--muted);transition:transform var(--t-fast) var(--ease-out)}
-  .mrow__link:hover .mrow__chev{transform:translateX(3px);color:var(--text)}
-  @media (max-width:520px){
-    .mrow__link{grid-template-columns:3.25rem minmax(0,1fr) 18px}
-    .mrow__day{font-size:2rem}
-  }
+  .mcard:hover{background:var(--sun);transform:translateY(-3px)}
+  .mcard__img{width:calc(100% + 32px);margin:-16px -16px 10px;aspect-ratio:4/3;object-fit:cover;border-radius:16px 16px 0 0}
+  .mcard__m{font-weight:650;color:var(--label);font-size:.85rem}
+  .mcard__d{font-weight:800;font-size:2rem;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+  .mcard__t{font-weight:700;margin-top:6px;line-height:1.2}
+  .mcard__r{font-size:.9rem;color:var(--label)}
+  .mcard__p{margin-top:auto;padding-top:8px;font-size:.85rem;font-weight:650;color:var(--blue)}
+  @media (prefers-reduced-motion:reduce){ .mcard:hover{transform:none} }
 
-  /* Photos: real colour, fixed 4:3 so nothing reflows while they load. */
-  .shots{
-    display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;
-    padding:0 0 22px calc(4.5rem + clamp(14px,3vw,36px) + 4px);
-  }
-  @media (max-width:520px){ .shots{padding-left:0} }
-  .shot{margin:0;min-width:0}
-  .shot img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--panel)}
-  .shot figcaption{font-size:var(--fs-sm);color:var(--muted);margin-top:6px}
+  .t-photos{grid-column:span 6}
   .rail{
-    display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,32%);gap:10px;
-    overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;
+    margin-top:16px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,32%);gap:10px;
+    overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;
   }
-  .rail .shot{scroll-snap-align:start}
-  @media (max-width:640px){ .rail{grid-auto-columns:78%} }
+  .shot{margin:0;min-width:0;scroll-snap-align:start}
+  .shot img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px;background:var(--chip)}
+  .shot figcaption{font-size:.88rem;color:var(--label);margin-top:6px}
 
-  /* ── Games: the ink band ── */
-  .games{
-    background:var(--ink);color:var(--on-ink);
-    margin-top:clamp(56px,8vw,112px);
-    padding:clamp(56px,8vw,104px) 0;
-  }
-  .games .block__note{color:var(--on-ink-2)}
-  .glist{
-    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));
-    gap:clamp(14px,2vw,24px);margin-top:clamp(8px,1vw,12px);
-  }
-  .game{
-    position:relative;
-    display:flex;flex-direction:column;gap:10px;
-    padding:clamp(28px,3vw,38px) clamp(22px,2.6vw,32px) clamp(22px,2.6vw,32px);
-    background:rgba(246,245,240,.05);
-  }
-  /* The gold bar is a transform, so the hover can thicken it cheaply. */
-  .game::after{
-    content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--gold);
-    transform-origin:top center;transition:transform 450ms var(--ease-out);
-  }
-  .game:hover::after,.game:focus-within::after{transform:scaleY(2.4)}
-  .game{transition:background-color 450ms var(--ease-out)}
-  .game:hover,.game:focus-within{background:rgba(246,245,240,.09)}
-  .game__title{font-size:clamp(1.5rem,1.2rem + 1vw,2rem)}
-  .game__sum{color:var(--on-ink);max-width:52ch}
-  .game__at{color:var(--on-ink-2);font-size:.9688rem}
-  .game__go{align-self:flex-start;margin-top:auto}
-  .game__sum + .game__go,.game__at + .game__go{margin-top:14px}
+  .t-who{grid-column:span 3;background:var(--deep);color:var(--white);display:flex;flex-direction:column;gap:12px}
+  .t-who--list{grid-column:span 6}
+  .t-who .k{color:var(--sun)}
+  .t-who p{color:var(--soft)}
+  .t-who .btn{align-self:flex-start;margin-top:auto}
+  .olist{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:6px}
+  .officer{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;padding:12px;border-radius:16px;background:rgba(255,255,255,.08)}
+  .officer__ini{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--sun);color:var(--ink);font-weight:750;font-size:.9rem}
+  .officer__id{display:grid;min-width:0}
+  .officer__name{font-weight:700;overflow-wrap:anywhere}
+  .officer__role{color:var(--soft);font-size:.9rem}
+  .officer__bio{grid-column:1 / -1;font-size:.92rem}
 
-  /* ── Officers ── */
-  .olist{
-    display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));
-    column-gap:clamp(16px,2.5vw,32px);
-  }
-  .officer{
-    display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;
-    padding:18px 0;border-bottom:1px solid var(--line);
-  }
-  .officer__ini{
-    display:grid;place-items:center;width:48px;height:48px;border-radius:50%;
-    background:var(--gold);color:var(--on-gold);
-    font-weight:720;font-stretch:110%;font-size:.9375rem;
-  }
-  .officer__id{display:grid;gap:2px;min-width:0}
-  .officer__name{font-size:1.125rem;overflow-wrap:anywhere}
-  .officer__role{color:var(--muted);font-size:.9375rem}
-  .officer__bio{grid-column:1 / -1;color:var(--muted);display:grid;gap:8px}
+  .t-cta{grid-column:span 3;background:var(--sun);display:flex;flex-direction:column;gap:14px;min-height:240px}
+  .t-cta--wide{grid-column:span 6}
+  .t-cta h2{font-size:clamp(2.2rem,1.3rem + 3vw,4rem)}
+  .t-cta__acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:auto}
+  .t-cta .btn--line:hover{background:var(--ink);color:var(--white)}
 
-  /* ── Footer ── */
-  .foot{margin-top:clamp(64px,9vw,128px);padding:clamp(56px,8vw,112px) 0 clamp(28px,4vw,44px)}
-  .foot__title{font-size:clamp(2.75rem,1rem + 7vw,7rem);max-width:12ch}
-  /* Scroll opens the closing line's width: scrubbed, so linear. Where
-     scroll timelines are missing, the reveal just fades it up. */
-  @supports (animation-timeline: view()){
-    @media screen and (prefers-reduced-motion:no-preference){
-      .foot__title{
-        animation:foot-open linear both;
-        animation-timeline:view();
-        animation-range:entry 0% cover 30%;
-      }
-      :global(.js) .foot__title[data-reveal]{opacity:1;transform:none;transition:none}
-    }
-  }
-  @keyframes foot-open{
-    from{font-stretch:75%;letter-spacing:.02em;opacity:.15}
-    to{font-stretch:118%;letter-spacing:-.035em;opacity:1}
-  }
-  .foot__actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:clamp(24px,3.5vw,40px)}
-  .foot__small{margin-top:clamp(40px,6vw,72px);font-size:var(--fs-sm);color:var(--on-gold-2)}
+  .small{margin-top:26px;color:var(--soft);font-size:.9rem}
 
-  @media print{
-    .hero,.foot{background:none}
-    .games{background:none;color:inherit}
-    .mrow__chev{display:none}
+  @media (max-width:900px){
+    .t-feature,.t-count,.t-game--of2,.t-game--of3,.t-who,.t-cta{grid-column:span 6}
+  }
+  @media (max-width:520px){
+    .mgrid{grid-template-columns:1fr 1fr}
   }
 </style>
