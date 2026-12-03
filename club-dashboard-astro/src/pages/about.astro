@@ -12,6 +12,10 @@
  *   photos   → storage_path, caption, event_id
  *   profiles → a COUNT of approved officers. No names, no emails, no member
  *              counts, never attendance.
+ * "Officers" here means approved admin/treasurer rows with a STUDENT address
+ * (@mittymonarch.com): the page says "student officers", and the owner's
+ * personal test account is an admin he keeps (2026-12-02: it showed as a
+ * second him). The email column is only filtered on, never selected.
  * Officer names, roles and bios load ONLY for an approved signed-in member
  * (2026-12-02 lockdown: no student names readable signed out). That makes
  * the page vary by session, so it is never cached by the CDN.
@@ -128,6 +132,7 @@ async function loadPhotos(): Promise<PhotoRow[]> {
 }
 
 const OFFICER_ROLES = ['admin', 'treasurer'];
+const STUDENT_EMAIL = '%@mittymonarch.com';
 
 /** How many officers — the only officer fact a signed-out visitor gets. */
 async function loadOfficerCount(): Promise<number | null> {
@@ -135,7 +140,8 @@ async function loadOfficerCount(): Promise<number | null> {
     .from('profiles')
     .select('id', { count: 'exact', head: true })
     .eq('status', 'approved')
-    .in('role', OFFICER_ROLES);
+    .in('role', OFFICER_ROLES)
+    .ilike('email', STUDENT_EMAIL);
   if (res.error) {
     console.error('[pages/about] officer count failed', { code: res.error.code, message: res.error.message });
     return null;
@@ -150,6 +156,7 @@ async function loadOfficers(): Promise<OfficerRow[]> {
     .select('name, role, bio')
     .eq('status', 'approved')
     .in('role', OFFICER_ROLES)
+    .ilike('email', STUDENT_EMAIL)
     .order('role', { ascending: true }) // 'admin' sorts before 'treasurer'
     .order('name', { ascending: true });
   if (!res.error) return (res.data ?? []) as OfficerRow[];
@@ -163,6 +170,7 @@ async function loadOfficers(): Promise<OfficerRow[]> {
     .select('name, role')
     .eq('status', 'approved')
     .in('role', OFFICER_ROLES)
+    .ilike('email', STUDENT_EMAIL)
     .order('role', { ascending: true })
     .order('name', { ascending: true });
   if (retry.error) {
