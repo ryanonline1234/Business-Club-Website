@@ -15,8 +15,28 @@
  *     does flip. Gold is never text on paper: the text-safe gold is --gold-ink.
  *   · SQUARE PANELS, ROUND CONTROLS. Panels and plates have no radius; only
  *     things you press are pills, so a control always looks like one.
- *   · ONE MOTION MOMENT. The hero lines rise once on load (CSS only, skipped
- *     under reduced motion). Everything else is static except hover and press.
+ *   · MOTION (owner, 2026-12-02: "still has to be flashy and impressive").
+ *     Family: colorfield-poster-grotesk (awwwards-taste), budget MEDIUM, feel
+ *     row "weighty" from awwwards-motion §8 minus smooth scroll. Two signature
+ *     moments:
+ *       1. The title stretches open on load (wdth 75→118 while each line rises,
+ *          1.2s easeOutExpo, 80ms per line) and, on a fine pointer, swells
+ *          under the cursor: near glyphs to wdth 125 / wght 900, far glyphs
+ *          condense, damped with 1−e^(−λ·dt) (colorfield-poster-grotesk#6).
+ *       2. The ticker band runs like a market tape and answers the scroll:
+ *          faster when you scroll down, backwards when you scroll up, easing
+ *          back to its own pace.
+ *     Around them: scroll reveals (0.9s easeOutExpo, 80ms batch stagger),
+ *     rules that draw in, the footer headline scrubbed open by scroll (linear,
+ *     since scroll is the time axis), and a fill sweep on every button.
+ *     Reduced motion: none of it runs. The JS-only hidden states sit behind
+ *     html.js AND prefers-reduced-motion: no-preference, so with scripts off
+ *     or motion reduced the page is complete and static.
+ *     DECISIONS: no smooth-scroll library (reading-first school site, and
+ *     no libraries keeps the bundle at zero); pointer damping λ 8 (between
+ *     colorfield-poster-grotesk#7's 3 for type and #8's 9 for a cursor — 3
+ *     lags a moving hand); the swell animates font-stretch, which is layout,
+ *     confined to one title with `contain: layout`.
  * The noindex meta below pairs with the X-Robots-Tag header from middleware.
  */
 import '@fontsource-variable/mona-sans/wdth.css';
@@ -40,9 +60,127 @@ const { title, description } = Astro.props;
   {description && <meta name="description" content={description} />}
   <title>{title}</title>
   <link rel="preload" as="font" type="font/woff2" href={monaWoff2} crossorigin />
+  <!-- Motion gate: reveal-hidden styles apply only under html.js. -->
+  <script is:inline>document.documentElement.classList.add('js');</script>
 </head>
 <body>
   <slot />
+
+  <!-- The motion layer. is:inline, so it ships in the document. It only
+       toggles classes, sets style properties and drives one Web Animation;
+       it never builds HTML. Every loop stops when it has nothing to do. -->
+  <script is:inline>
+  (function () {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var finePointer = window.matchMedia('(pointer: fine)').matches;
+    var damp = function (a, b, lambda, dt) { return a + (b - a) * (1 - Math.exp(-lambda * dt)); };
+
+    /* Scroll reveals: one observer; whatever arrives together staggers
+       together (80ms, capped), and anything arriving alone has no delay. */
+    var reveals = Array.prototype.slice.call(document.querySelectorAll('[data-reveal]'));
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        var k = 0;
+        entries.forEach(function (e) {
+          if (!e.isIntersecting) return;
+          e.target.style.setProperty('--d', Math.min(k, 6) * 80 + 'ms');
+          k += 1;
+          e.target.classList.add('in');
+          io.unobserve(e.target);
+        });
+      }, { rootMargin: '0px 0px -10% 0px' });
+      reveals.forEach(function (el) { io.observe(el); });
+    } else {
+      reveals.forEach(function (el) { el.classList.add('in'); });
+    }
+
+    /* Signature 2: the ticker tape. A Web Animation loops the track; the
+       scroll sets its playbackRate (negative = backwards), which then damps
+       back to 1. Paused while off screen. */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-ticker]'), function (band) {
+      var track = band.querySelector('.tk__track');
+      if (!track || !track.animate) return;
+      var anim = track.animate(
+        [{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(-50%,0,0)' }],
+        { duration: 38000, iterations: Infinity }
+      );
+      var rate = 1, push = 0, lastY = window.scrollY, raf = 0, last = 0, visible = true;
+      function step(now) {
+        var dt = Math.min(0.05, (now - last) / 1000); last = now;
+        push = damp(push, 0, 3, dt);
+        rate = damp(rate, 1 + push, 10, dt);
+        anim.playbackRate = rate;
+        if (Math.abs(rate - 1) > 0.01 || Math.abs(push) > 0.01) raf = requestAnimationFrame(step);
+        else { anim.playbackRate = 1; raf = 0; }
+      }
+      window.addEventListener('scroll', function () {
+        var y = window.scrollY, dy = y - lastY; lastY = y;
+        if (!visible) return;
+        push = Math.max(-7, Math.min(9, push + dy * 0.06));
+        if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); }
+      }, { passive: true });
+      if ('IntersectionObserver' in window) {
+        new IntersectionObserver(function (es) {
+          visible = es[0].isIntersecting;
+          if (visible) anim.play(); else anim.pause();
+        }).observe(band);
+      }
+    });
+
+    /* Signature 1b: the title swells under a fine pointer. Glyph centres
+       are measured once per hover (page coordinates), never inside the
+       frame loop, so there is no read-after-write thrash. */
+    if (!finePointer) return;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-wave]'), function (title) {
+      var area = title.closest('[data-wave-area]') || title;
+      var glyphs = Array.prototype.slice.call(title.querySelectorAll('.g'));
+      if (glyphs.length === 0) return;
+      var st = glyphs.map(function () { return { w: 118, b: 820, cx: 0, cy: 0 }; });
+      var px = 0, py = 0, active = false, raf = 0, last = 0, sigma = 120, ready = false;
+
+      function measure() {
+        sigma = (parseFloat(getComputedStyle(title).fontSize) || 120) * 0.95;
+        glyphs.forEach(function (g, i) {
+          var r = g.getBoundingClientRect();
+          st[i].cx = r.left + r.width / 2 + window.scrollX;
+          st[i].cy = r.top + r.height / 2 + window.scrollY;
+        });
+      }
+      function step(now) {
+        var dt = Math.min(0.05, (now - last) / 1000); last = now;
+        var moving = false;
+        for (var i = 0; i < glyphs.length; i++) {
+          var s = st[i], tw = 118, tb = 820;
+          if (active) {
+            var dx = px - s.cx, dy = py - s.cy;
+            var near = Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
+            tw = 98 + 27 * near;   /* wdth 98 far, 125 under the pointer */
+            tb = 660 + 240 * near; /* wght 660 far, 900 under the pointer */
+          }
+          s.w = damp(s.w, tw, 8, dt);
+          s.b = damp(s.b, tb, 8, dt);
+          if (Math.abs(s.w - tw) > 0.05 || Math.abs(s.b - tb) > 0.5) moving = true;
+          glyphs[i].style.fontStretch = s.w.toFixed(2) + '%';
+          glyphs[i].style.fontWeight = String(Math.round(s.b));
+        }
+        if (moving || active) raf = requestAnimationFrame(step);
+        else {
+          raf = 0;
+          glyphs.forEach(function (g) { g.style.fontStretch = ''; g.style.fontWeight = ''; });
+        }
+      }
+      function kick() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } }
+      function engage() { if (!active && !raf) measure(); active = true; kick(); }
+      area.addEventListener('pointermove', function (e) {
+        px = e.pageX; py = e.pageY;
+        if (ready && !active) engage();
+      }, { passive: true });
+      area.addEventListener('pointerleave', function () { active = false; kick(); });
+      /* Wait for the load choreography to finish before taking over. */
+      setTimeout(function () { ready = true; }, 1500);
+    });
+  })();
+  </script>
 </body>
 </html>
 
@@ -167,32 +305,63 @@ a{color:inherit}
   cursor:pointer;touch-action:manipulation;
   transition:background-color var(--t-fast) var(--ease-out),color var(--t-fast) var(--ease-out),border-color var(--t-fast) var(--ease-out),transform var(--t-fast) var(--ease-out);
 }
-.btn:hover{background:transparent;color:var(--text)}
 .btn:active{transform:translateY(1px) scale(.985)}
 /* On the gold plane the ink is fixed: it does not flip with the theme. */
 .on-gold .btn{background:var(--on-gold);border-color:var(--on-gold);color:var(--gold)}
-.on-gold .btn:hover{background:transparent;color:var(--on-gold)}
 .btn--line{background:transparent;color:var(--text);border-color:currentColor}
-.btn--line:hover{background:var(--text);border-color:var(--text);color:var(--paper)}
 .on-gold .btn--line{background:transparent;color:var(--on-gold);border-color:var(--on-gold)}
-.on-gold .btn--line:hover{background:var(--on-gold);color:var(--gold)}
 .btn--gold{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
-.btn--gold:hover{background:transparent;color:var(--gold)}
 .btn--sm{min-height:44px;padding:9px 18px;font-size:.9063rem}
 
 /* ── The gold plane ──────────────────────────────────────────────────── */
 .on-gold{background:var(--gold);color:var(--on-gold)}
 .on-gold ::selection{background:var(--on-gold);color:var(--gold)}
 
-/* The one motion moment: each display line rises out of its own clip. */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* Signature 1a: the title stretches open as each line rises. */
 .rise{display:block;overflow:hidden;padding-bottom:.06em;margin-bottom:-.06em}
-.rise > span{display:inline-block}
+.rise__in{display:inline-block;white-space:nowrap}
+.wave{contain:layout}
+.wave .g{display:inline-block}
 @media screen and (prefers-reduced-motion:no-preference){
-  .rise > span{animation:rise 900ms var(--ease-out) both}
-  .rise:nth-child(2) > span{animation-delay:70ms}
-  .rise:nth-child(3) > span{animation-delay:140ms}
-  .fade-late{animation:fade 600ms var(--ease-out) 380ms both}
+  .rise__in{animation:rise 1200ms var(--ease-out) calc(var(--i,0) * 80ms) both,open 1200ms var(--ease-out) calc(var(--i,0) * 80ms + 60ms) both}
+  .fade-late{animation:fade 900ms var(--ease-out) 520ms both}
 }
 @keyframes rise{from{transform:translateY(104%)}to{transform:none}}
-@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes open{from{font-stretch:75%}to{font-stretch:118%}}
+@keyframes fade{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+
+/* Scroll reveals: JS adds .in. Hidden only when JS AND motion are on. */
+@media screen and (prefers-reduced-motion:no-preference){
+  .js [data-reveal]{
+    opacity:0;transform:translate3d(0,28px,0);
+    transition:opacity 900ms var(--ease-out) var(--d,0ms),transform 900ms var(--ease-out) var(--d,0ms);
+  }
+  .js [data-reveal].in{opacity:1;transform:none}
+  /* A ruled list draws its top rule in from the left instead of rising. */
+  .js [data-reveal].rule-in{opacity:1;transform:none}
+  .js [data-reveal].rule-in::before{transform:scaleX(0);transition:transform 1100ms var(--ease-out) var(--d,0ms)}
+  .js [data-reveal].rule-in.in::before{transform:scaleX(1)}
+}
+.rule-in{position:relative}
+.rule-in::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:2px;
+  background:var(--text);transform-origin:left center;
+}
+
+/* Buttons fill with a sweep (sumi-e house curve; its CTA fill runs .5s). */
+.btn{position:relative;isolation:isolate;overflow:hidden;--sweep:var(--gold);--sweep-fg:var(--on-gold)}
+.btn::before{
+  content:"";position:absolute;inset:-2px;z-index:-1;
+  background:var(--sweep);transform:scaleX(0);transform-origin:right center;
+  transition:transform 500ms cubic-bezier(.7,0,.2,1);
+}
+.btn:hover::before,.btn:focus-visible::before{transform:scaleX(1);transform-origin:left center}
+.btn:hover,.btn:focus-visible{color:var(--sweep-fg)}
+.on-gold .btn{--sweep:#F6F5F0;--sweep-fg:var(--on-gold)}
+.btn--line{--sweep:var(--text);--sweep-fg:var(--paper)}
+.on-gold .btn--line{--sweep:var(--on-gold);--sweep-fg:var(--gold)}
+.btn--gold{--sweep:#F6F5F0;--sweep-fg:#16150F}
+@media (prefers-reduced-motion:reduce){ .btn::before{transition:none} }
 </style>

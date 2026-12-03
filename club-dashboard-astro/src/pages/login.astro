@@ -14,6 +14,7 @@
  * screens; on a phone the gold plane shrinks to a band above the sign-in.
  */
 import PublicLayout from '../layouts/PublicLayout.astro';
+import WaveTitle from '../components/WaveTitle.astro';
 import { getSession } from '../lib/auth';
 import { safeNextPath } from '../lib/next-redirect';
 
@@ -46,24 +47,20 @@ const signinHref = nextPath
   </svg>
 
   <div class="split">
-    <section class="side on-gold" aria-label="Mitty Business Club">
+    <section class="side on-gold" aria-label="Mitty Business Club" data-wave-area>
       <a class="mark" href="/about">
         <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#crown"/></svg>
         <span>Mitty Business Club</span>
       </a>
-      <p class="display side__title" aria-hidden="true">
-        <span class="rise"><span>Mitty</span></span>
-        <span class="rise"><span>Business</span></span>
-        <span class="rise"><span>Club</span></span>
-      </p>
-      <p class="side__lede">
+      <WaveTitle lines={['Mitty', 'Business', 'Club']} as="p" class="side__title" decorative />
+      <p class="side__lede fade-late">
         The student-run business club at Archbishop Mitty High School, San Jose.
       </p>
       <a class="side__link" href="/about">See what the club does</a>
     </section>
 
     <main class="gate">
-      <div class="gate__inner">
+      <div class="gate__inner fade-late">
         <h1 class="heading gate__title">Member sign in</h1>
         <p class="gate__sub">Meetings, announcements and check-ins for members and officers.</p>
 
@@ -99,7 +96,7 @@ const signinHref = nextPath
     display:flex;flex-direction:column;align-items:flex-start;
     padding:clamp(20px,3vw,40px) var(--gut) clamp(28px,4vw,56px);
   }
-  .side__title{
+  :global(.side__title){
     font-size:clamp(3rem,1rem + 7.4vw,8.5rem);
     margin-top:auto;padding-top:48px;
   }
@@ -130,7 +127,7 @@ const signinHref = nextPath
   /* Phone: the gold plane becomes a band above the sign-in. */
   @media (max-width:860px){
     .split{grid-template-columns:1fr;grid-template-rows:auto 1fr}
-    .side__title{font-size:clamp(2.75rem,17vw,5.5rem);padding-top:clamp(36px,9vw,64px)}
+    :global(.side__title){font-size:clamp(2.75rem,17vw,5.5rem);padding-top:clamp(36px,9vw,64px)}
     .gate{align-items:flex-start}
   }
 </style>

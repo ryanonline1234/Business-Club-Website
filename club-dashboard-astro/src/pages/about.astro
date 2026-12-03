@@ -27,6 +27,7 @@
  * ink games band → paper officers → gold footer; hard cuts between grounds.
  */
 import PublicLayout from '../layouts/PublicLayout.astro';
+import WaveTitle from '../components/WaveTitle.astro';
 import { supabaseAdmin } from '../lib/supabase';
 import { PUBLIC_SUPABASE_URL } from '../lib/env';
 import { getSession } from '../lib/auth';
@@ -262,6 +263,17 @@ const games = ACTIVITIES.filter((a) => a.audience === 'public').map((a) => {
 });
 
 const officerTotal = member ? officers.length : (officerCount ?? 0);
+
+/* The ticker tape: facts already on this page, nothing else. Decorative
+   (aria-hidden); the same facts are readable in the sections below. */
+const tickerItems = [
+  `Meetings ${schoolYear}`,
+  `${pastEvents.length} ${pastEvents.length === 1 ? 'meeting' : 'meetings'} so far`,
+  ...games.map((g) => g.title),
+  ...shown.slice(0, 3).map((e) => e.title),
+  'Archbishop Mitty High School',
+  'San Jose, California',
+];
 ---
 <PublicLayout
   title="Mitty Business Club"
@@ -274,7 +286,7 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
   </svg>
 
   <!-- ── Hero: the gold plane ─────────────────────────────────────────── -->
-  <header class="hero on-gold">
+  <header class="hero on-gold" data-wave-area>
     <nav class="wrap bar" aria-label="Site">
       <a class="mark" href="/about" aria-label="Mitty Business Club, about">
         <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#crown"/></svg>
@@ -288,14 +300,10 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
 
     <div class="wrap hero__body">
       <p class="hero__school">Archbishop Mitty High School, San Jose</p>
-      <h1 class="display hero__title">
-        <span class="rise"><span>Mitty</span></span>
-        <span class="rise"><span>Business</span></span>
-        <span class="rise"><span>Club</span></span>
-      </h1>
+      <WaveTitle lines={['Mitty', 'Business', 'Club']} class="hero__title" />
 
       <div class="hero__foot">
-        <p class="hero__lede">
+        <p class="hero__lede fade-late">
           The student-run business club at Archbishop Mitty. Here&rsquo;s every
           meeting we&rsquo;ve held this year, the games we played at them, and
           who runs the club.
@@ -303,7 +311,10 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
 
         {feature && (
           <a class="next fade-late" href={`/meetings/${feature.ev.id}`}>
-            <span class="next__kind">{feature.kind}</span>
+            <span class="next__kind">
+              {nextEvent && <span class="live" aria-hidden="true"></span>}
+              {feature.kind}
+            </span>
             <span class="heading next__title">{feature.ev.title}</span>
             <span class="next__when">
               {longDate(feature.ev.start_time)}, {timeOf(feature.ev.start_time)}
@@ -315,10 +326,27 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
     </div>
   </header>
 
+  {tickerItems.length > 0 && (
+    <div class="tk" data-ticker aria-hidden="true">
+      <div class="tk__track">
+        {[0, 1].map(() => (
+          <span class="tk__run">
+            {tickerItems.map((t) => (
+              <span class="tk__item">
+                <svg class="tk__crown" viewBox="0 0 64 64"><use href="#crown"/></svg>
+                {t}
+              </span>
+            ))}
+          </span>
+        ))}
+      </div>
+    </div>
+  )}
+
   <main>
     <!-- ── Meetings ─────────────────────────────────────────────────────── -->
     <section class="wrap block" aria-labelledby="meetings-h">
-      <div class="block__head">
+      <div class="block__head" data-reveal>
         <h2 class="heading block__title" id="meetings-h">Meetings, {schoolYear}</h2>
         <p class="block__note">
           {pastEvents.length === 0
@@ -328,15 +356,15 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
       </div>
 
       {shown.length > 0 && (
-        <ol class="mlist">
+        <ol class="mlist rule-in" data-reveal>
           {shown.map((e) => {
             const eventPhotos = photosByEvent.get(e.id) ?? [];
             return (
-              <li class="mrow">
+              <li class="mrow" data-reveal>
                 <a class="mrow__link" href={`/meetings/${e.id}`}>
                   <span class="mrow__date" aria-hidden="true">
                     <span class="mrow__month">{fmt(e.start_time, { month: 'short' })}</span>
-                    <span class="mrow__day">{fmt(e.start_time, { day: 'numeric' })}</span>
+                    <span class="mrow__day"><span>{fmt(e.start_time, { day: 'numeric' })}</span></span>
                   </span>
                   <span class="mrow__text">
                     <span class="heading mrow__title">{e.title}</span>
@@ -367,7 +395,7 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
         </ol>
       )}
 
-      <p class="block__more"><a class="btn btn--line" href="/meetings">All meetings</a></p>
+      <p class="block__more" data-reveal><a class="btn btn--line" href="/meetings">All meetings</a></p>
     </section>
 
     {unattached.length > 0 && (
@@ -388,13 +416,13 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
     {games.length > 0 && (
       <section class="games" aria-labelledby="games-h">
         <div class="wrap">
-          <div class="block__head">
+          <div class="block__head" data-reveal>
             <h2 class="heading block__title" id="games-h">Games from our meetings</h2>
             <p class="block__note">Teams played these at our meetings, and they still run here.</p>
           </div>
           <ul class="glist">
             {games.map((g) => (
-              <li class="game">
+              <li class="game" data-reveal>
                 <h3 class="heading game__title">{g.title}</h3>
                 <p class="game__sum">{g.summary}</p>
                 {g.at && (
@@ -414,7 +442,7 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
 
     <!-- ── Officers ─────────────────────────────────────────────────────── -->
     <section class="wrap block" aria-labelledby="who-h">
-      <div class="block__head">
+      <div class="block__head" data-reveal>
         <h2 class="heading block__title" id="who-h">Who runs it</h2>
         <p class="block__note">
           {officerTotal > 0
@@ -426,7 +454,7 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
 
       {member ? (
         officers.length > 0 && (
-          <ul class="olist">
+          <ul class="olist rule-in" data-reveal>
             {officers.map((o) => (
               <li class="officer">
                 <span class="officer__ini" aria-hidden="true">{initialsOf(o.name)}</span>
@@ -442,7 +470,7 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
           </ul>
         )
       ) : (
-        <p class="block__more"><a class="btn" href="/login?next=%2Fabout">Sign in to see the officers</a></p>
+        <p class="block__more" data-reveal><a class="btn" href="/login?next=%2Fabout">Sign in to see the officers</a></p>
       )}
     </section>
   </main>
@@ -450,7 +478,7 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
   <!-- ── Footer: the gold plane again ─────────────────────────────────── -->
   <footer class="foot on-gold">
     <div class="wrap">
-      <h2 class="display foot__title">Come see for yourself.</h2>
+      <h2 class="display foot__title" data-reveal>Come see for yourself.</h2>
       <div class="foot__actions">
         {member
           ? <a class="btn" href="/meetings">See upcoming meetings</a>
@@ -470,8 +498,6 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
 </PublicLayout>
 
 <style>
-  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-
   /* ── Hero ── */
   .hero{padding-bottom:clamp(36px,6vw,80px)}
   .hero__body{padding-top:clamp(24px,5vw,64px)}
@@ -479,7 +505,7 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
     font-weight:560;font-size:var(--fs-lead);color:var(--on-gold-2);
     margin-bottom:clamp(14px,2vw,24px);
   }
-  .hero__title{font-size:var(--fs-display)}
+  :global(.hero__title){font-size:var(--fs-display)}
   .hero__foot{
     display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
     gap:clamp(24px,5vw,72px);align-items:end;
@@ -498,9 +524,19 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
     text-decoration:none;
     transition:transform var(--t-fast) var(--ease-out);
   }
-  .next:hover{transform:translateY(-3px)}
+  .next:hover{transform:translateY(-4px)}
+  .next:hover .next__go{text-decoration-thickness:3px}
   .next:focus-visible{outline-color:var(--on-gold)}
-  .next__kind{font-size:var(--fs-sm);font-weight:600;color:#D8CB8A}
+  .next__kind{font-size:var(--fs-sm);font-weight:600;color:#D8CB8A;display:flex;align-items:center;gap:8px}
+  /* An upcoming meeting gets a live dot. */
+  .live{position:relative;width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none}
+  @media (prefers-reduced-motion:no-preference){
+    .live::after{
+      content:"";position:absolute;inset:0;border-radius:50%;background:var(--gold);
+      animation:ping 1800ms cubic-bezier(.16,1,.3,1) infinite;
+    }
+  }
+  @keyframes ping{from{transform:scale(1);opacity:.7}to{transform:scale(3.2);opacity:0}}
   .next__title{font-size:var(--fs-h3);color:#F6F5F0;margin-top:2px}
   .next__when{color:#D4D0C0}
   .next__go{
@@ -508,6 +544,20 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
     text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.3em;
   }
   @media (max-width:820px){ .next{justify-self:stretch;width:100%} }
+
+  /* ── The ticker tape (decorative; see PublicLayout for its motion) ── */
+  .tk{
+    background:var(--on-gold);color:var(--gold);overflow:hidden;
+    border-top:2px solid var(--on-gold);
+    padding:clamp(14px,1.8vw,22px) 0;
+  }
+  .tk__track{display:flex;width:max-content;will-change:transform}
+  .tk__run{display:flex;flex:none}
+  .tk__item{
+    display:inline-flex;align-items:center;gap:.55em;padding-right:1.1em;white-space:nowrap;
+    font-size:clamp(1.25rem,.9rem + 1.6vw,2.25rem);font-weight:760;font-stretch:116%;letter-spacing:-.02em;line-height:1;
+  }
+  .tk__crown{width:.8em;height:.8em;flex:none;color:#F6F5F0;opacity:.9}
 
   /* ── Sections on paper ── */
   .block{padding-top:clamp(56px,8vw,112px);padding-bottom:clamp(16px,2vw,24px)}
@@ -523,7 +573,6 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
   .block__more{margin-top:clamp(24px,3vw,36px)}
 
   /* Meetings: one row per meeting, the whole row is the link. */
-  .mlist{border-top:2px solid var(--text)}
   .mrow{border-bottom:1px solid var(--line)}
   .mrow__link{
     display:grid;grid-template-columns:4.5rem minmax(0,1fr) 24px;
@@ -536,7 +585,12 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
   .mrow__link:hover .mrow__title{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.18em}
   .mrow__date{display:grid;line-height:1;font-variant-numeric:tabular-nums}
   .mrow__month{font-size:var(--fs-sm);font-weight:600;color:var(--gold-ink)}
-  .mrow__day{font-size:2.5rem;font-weight:780;font-stretch:112%;letter-spacing:-.03em;margin-top:4px}
+  .mrow__day{font-size:2.5rem;font-weight:780;font-stretch:112%;letter-spacing:-.03em;margin-top:4px;overflow:hidden;padding-bottom:.04em}
+  .mrow__day > span{display:inline-block}
+  @media screen and (prefers-reduced-motion:no-preference){
+    :global(.js) .mrow[data-reveal] .mrow__day > span{transform:translateY(105%);transition:transform 900ms var(--ease-out) calc(var(--d,0ms) + 140ms)}
+    :global(.js) .mrow[data-reveal].in .mrow__day > span{transform:none}
+  }
   .mrow__text{display:grid;gap:4px;min-width:0}
   .mrow__title{font-size:var(--fs-h3)}
   .mrow__meta{color:var(--muted);font-size:.9688rem}
@@ -576,11 +630,19 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
     gap:clamp(14px,2vw,24px);margin-top:clamp(8px,1vw,12px);
   }
   .game{
+    position:relative;
     display:flex;flex-direction:column;gap:10px;
-    padding:clamp(22px,2.6vw,32px);
-    border-top:6px solid var(--gold);
+    padding:clamp(28px,3vw,38px) clamp(22px,2.6vw,32px) clamp(22px,2.6vw,32px);
     background:rgba(246,245,240,.05);
   }
+  /* The gold bar is a transform, so the hover can thicken it cheaply. */
+  .game::after{
+    content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--gold);
+    transform-origin:top center;transition:transform 450ms var(--ease-out);
+  }
+  .game:hover::after,.game:focus-within::after{transform:scaleY(2.4)}
+  .game{transition:background-color 450ms var(--ease-out)}
+  .game:hover,.game:focus-within{background:rgba(246,245,240,.09)}
   .game__title{font-size:clamp(1.5rem,1.2rem + 1vw,2rem)}
   .game__sum{color:var(--on-ink);max-width:52ch}
   .game__at{color:var(--on-ink-2);font-size:.9688rem}
@@ -590,7 +652,7 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
   /* ── Officers ── */
   .olist{
     display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));
-    column-gap:clamp(16px,2.5vw,32px);border-top:2px solid var(--text);
+    column-gap:clamp(16px,2.5vw,32px);
   }
   .officer{
     display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;
@@ -609,6 +671,22 @@ const officerTotal = member ? officers.length : (officerCount ?? 0);
   /* ── Footer ── */
   .foot{margin-top:clamp(64px,9vw,128px);padding:clamp(56px,8vw,112px) 0 clamp(28px,4vw,44px)}
   .foot__title{font-size:clamp(2.75rem,1rem + 7vw,7rem);max-width:12ch}
+  /* Scroll opens the closing line's width: scrubbed, so linear. Where
+     scroll timelines are missing, the reveal just fades it up. */
+  @supports (animation-timeline: view()){
+    @media screen and (prefers-reduced-motion:no-preference){
+      .foot__title{
+        animation:foot-open linear both;
+        animation-timeline:view();
+        animation-range:entry 0% cover 30%;
+      }
+      :global(.js) .foot__title[data-reveal]{opacity:1;transform:none;transition:none}
+    }
+  }
+  @keyframes foot-open{
+    from{font-stretch:75%;letter-spacing:.02em;opacity:.15}
+    to{font-stretch:118%;letter-spacing:-.035em;opacity:1}
+  }
   .foot__actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:clamp(24px,3.5vw,40px)}
   .foot__small{margin-top:clamp(40px,6vw,72px);font-size:var(--fs-sm);color:var(--on-gold-2)}
 
