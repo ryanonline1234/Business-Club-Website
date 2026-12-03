@@ -63,13 +63,15 @@ impressive with animations".
 - **Officer names members-only.** `/about` shows names, roles and bios only to
   an approved signed-in member; signed out it shows the officer count.
   Meeting pages and slides stay public (2026-10-26 decision, unchanged).
-- **Redesign.** `/about` and `/login` share `layouts/PublicLayout.astro`:
-  Mona Sans (self-hosted, width axis), the club gold as a flat plane, a
-  next/latest-meeting card, meetings linked to their pages, the public games.
-  Motion: the title stretches open on load and swells under the pointer; a
-  ticker band speeds up and reverses with the scroll; scroll reveals; the
-  footer line scrubs open. Reduced motion and no-JS both give a complete
-  static page.
+- **Redesign (final, owner's pick of three comps, commit `08ab732`).**
+  `/about` and `/login` share `layouts/PublicLayout.astro`: a cobalt ground
+  with an isometric bar-chart city on a fixed canvas behind the text (bars
+  breathe, swell yellow under the pointer, lift away on scroll), Bricolage
+  Grotesque (self-hosted), and on `/about` a bento grid of tiles. One look in
+  both OS themes. Reduced motion: one still frame; no JS: every tile visible.
+  The earlier same-day Mona Sans/gold version (`83bb337`, `21ad100`) shipped
+  first and is superseded. The three comps (standalone HTML) are in the
+  side-session notes folder, `mbc-site-2026-12-02/comps/`.
 
 Shipped 2026-12-02 on the owner's OK: STEP 22 applied first, then
 `c088495` pushed to `main` and `rebuild/mbc-portal` (live ~42s later).
@@ -80,7 +82,8 @@ renders no names or emails, officer activities and `/members` redirect to
 `/login`, write APIs answer 401; both pages render in Mona Sans with no
 overflow or console errors at phone and desktop, light and dark. Not yet
 seen: `/about` signed in on production (checked locally with a temporary
-fake member session, removed), and the motion on a real phone.
+fake member session, removed), and the motion on a real phone. The
+bar-chart city version is committed locally and NOT pushed yet.
 
 ## What exists
 

@@ -104,7 +104,7 @@ Full setup (Supabase project, Google OAuth, Vercel) is in
 | Route | Guard | Notes |
 |---|---|---|
 | `/` | approved | Home: greeting, next event, latest announcements, club figures; officers also see the approval-queue nudge and shortcuts to the join QR and add-by-email |
-| `/about` | **public** | The club's front page: the next (or latest) meeting, every meeting linked to its public page with recaps and photos, the public games from those meetings, and who runs it (officer names for signed-in members only; a count signed out). Shares `layouts/PublicLayout.astro` (Mona Sans, the gold plane, the motion layer) with `/login`, not the portal's Warm system |
+| `/about` | **public** | The club's front page: the next (or latest) meeting, every meeting linked to its public page with recaps and photos, the public games from those meetings, and who runs it (officer names for signed-in members only; a count signed out). Shares `layouts/PublicLayout.astro` (Bricolage Grotesque, the cobalt bar-chart city on a canvas behind the text, the bento tiles, the motion script) with `/login`, not the portal's Warm system |
 | `/login` | public | Google sign-in; fixed error copy keyed by `?error=`. Where a signed-out visit to `/` lands; links to `/about` |
 | `/pending` | any session | Waiting room: pending / declined / server-error states |
 | `/calendar` | none (redirect) | **Retired 2026-10-26.** Only redirects old links: `?event=<id>` → that meeting's page (`&present=1` opens Present there), `?new=1` → the New meeting form, anything else → `/meetings` |

@@ -2,8 +2,10 @@
 
 How the public page ([`about.astro`](../club-dashboard-astro/src/pages/about.astro))
 turns database rows into the club's record, and what good content looks like.
-Redesigned 2026-12-02 (Mona Sans, shared with `/login` through
-`layouts/PublicLayout.astro`); the first design came from an external agent
+Redesigned twice on 2026-12-02; the version that shipped is the owner's
+pick of three comps: a cobalt bar-chart city behind the text and a bento
+grid of tiles, shared with `/login` through `layouts/PublicLayout.astro`.
+The first design came from an external agent
 pass (commit `84d8565`), and its placeholder mock still teaches the content
 voice below.
 
@@ -18,14 +20,13 @@ real numbers, real photos.
 | Section on the page | Fed by | Officer action |
 |---|---|---|
 | Hero title and lede | Hardcoded | Nothing |
-| Next / latest meeting card | The next active meeting, else the newest past one | Create the meeting on `/meetings` |
-| Ticker band | Computed from the facts below (meeting count, games, recent titles) | Nothing |
-| Meetings list (one row per meeting, links to `/meetings/[id]`) | Past active/completed events, newest first, with `recap` text under the title when present | Write the recap on the meeting's page: `/meetings` → the meeting → Recap |
-| Photos under a meeting row | `photos` rows with that `event_id` | Upload on the meeting's page (`/meetings/[id]` → Photos), give each a short `caption` |
-| "Around the club" rail | Photos with no `event_id` | Upload unattached |
-| Games from our meetings | `audience: 'public'` activities in `src/lib/activities.ts`, with the meeting each was played at | Add an activity (code, by commit) |
-| Who runs it | Signed out: the officer count. Signed-in members: `profiles` where role admin/treasurer, status approved | Each officer writes `bio` on `/members` |
-| Footer | Hardcoded | Nothing |
+| Featured meeting tile (ink) | The next active meeting, else the newest past one; its recap's first paragraph | Create the meeting on `/meetings`; write its recap |
+| Meeting count tile (yellow) | Past active/completed events this page shows | Nothing |
+| One tile per game | `audience: 'public'` activities in `src/lib/activities.ts`, with the meeting each was played at | Add an activity (code, by commit) |
+| "Every meeting" tile (one card per meeting, links to `/meetings/[id]`) | Past events, newest first; the card shows the recap's first paragraph, else weekday and time; the meeting's first photo becomes its cover | Write the recap and upload photos on the meeting's page (`/meetings/[id]`) |
+| "Around the club" tile | Photos with no `event_id` (tile appears only when there are some) | Upload unattached |
+| Who runs it (deep blue) | Signed out: the officer count. Signed-in members: names, roles, first bio paragraph | Each officer writes `bio` on `/members` |
+| Sign-in tile (yellow) | Hardcoded | Nothing |
 
 Everything fails soft: pre-migration databases render events/officers minus the
 missing columns, never a 500.
