@@ -90,7 +90,10 @@ renders no names or emails, officer activities and `/members` redirect to
 overflow or console errors at phone and desktop, light and dark. Not yet
 seen: `/about` signed in on production (checked locally with a temporary
 fake member session, removed), and the motion on a real phone. The
-bar-chart city version is committed locally and NOT pushed yet.
+bar-chart city version and the student-only officer list went live
+2026-12-02 (`268aa5d`, ~48s after the push); checked in production signed
+out: "6 student officers" with no names, the city and Bricolage load, every
+route's guard and robots header unchanged.
 
 ## What exists
 
