@@ -72,6 +72,13 @@ impressive with animations".
   The earlier same-day Mona Sans/gold version (`83bb337`, `21ad100`) shipped
   first and is superseded. The three comps (standalone HTML) are in the
   side-session notes folder, `mbc-site-2026-12-02/comps/`.
+- **Officers on `/about`** are approved admin/treasurer rows with a student
+  (@mittymonarch.com) address: the owner's personal gmail admin no longer
+  shows as a second him. **Freyaa Chawla** (freyaachawla27@mittymonarch.com)
+  was pre-registered 2026-12-02 on the owner's request, exactly as
+  add-by-email does it, and made `admin` like the other officers; she has
+  not signed in yet, and her Google name replaces "Freyaa Chawla" when she
+  does. Officers are now 6 students plus the owner's gmail.
 
 Shipped 2026-12-02 on the owner's OK: STEP 22 applied first, then
 `c088495` pushed to `main` and `rebuild/mbc-portal` (live ~42s later).
@@ -176,8 +183,7 @@ titles now, not permission levels.
 These are choices, roughly in the order that pays off. Open from the
 2026-12-02 audit, each awaiting the owner: the `/members` roster shows every
 member's name and email to any signed-in student (rec: officers only); the
-owner's personal gmail is an approved admin, so `/about` counts 6 officers and
-lists him twice (rec: make it a member); Scratchy's `scratchy_screenshots`
+Scratchy's `scratchy_screenshots`
 bucket in this shared project is listable by anyone (rec: lock it down from a
 Scratchy session); Vercel Firewall's AI-bot rule would enforce what
 `robots.txt` only asks (rec: turn it on).
