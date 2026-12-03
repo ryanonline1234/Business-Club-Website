@@ -1,5 +1,13 @@
 {
   "buildCommand": "cd club-dashboard-astro && npm install && npm run build && mv .vercel/output ../.vercel/output",
   "installCommand": "echo 'skip root install'",
-  "framework": null
+  "framework": null,
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive, nosnippet, noimageindex" }
+      ]
+    }
+  ]
 }
