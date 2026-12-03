@@ -808,3 +808,35 @@ alter table public.attendance
 
 alter table public.attendance
   add column if not exists checked_in_by uuid references public.profiles on delete set null;
+
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- LOCKDOWN — STEP 22
+--
+-- ✅ SAFE TO RUN ANY TIME, repeatedly, on a live database, on EITHER side of
+--   the code deploy. This app never writes `profiles` with a user's own
+--   token: every profile write goes through supabaseAdmin (service role,
+--   bypasses RLS) and new rows come from the SECURITY DEFINER trigger
+--   handle_new_user. Dropping the policy below changes nothing the app does.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ── STEP 22: drop FitTrack's leftover self-write policy on profiles ────────
+-- This Supabase project is shared. The archived FitTrack app's migration
+-- (~/Archive/fittrack-build/fittrack/supabase/migrations/0001_initial_schema.sql)
+-- created `profiles_owner` on OUR profiles table:
+--   FOR ALL USING (id = auth.uid()) WITH CHECK (id = auth.uid())
+-- which lets any signed-in Supabase user INSERT, UPDATE and DELETE their own
+-- profiles row. The role guard trigger (profiles_role_change_guard) only
+-- covers UPDATE of `role`, so a user could:
+--   · UPDATE their own `status` to 'approved' (a non-school account starts
+--     'rejected' via handle_new_user), or
+--   · DELETE their own row, then INSERT it back with role 'admin'.
+-- Any Google account can create a Supabase user here, and the anon key is
+-- public (Scratchy's client bundle ships it), so that was an open path to
+-- officer access — member emails, attendance, every write. Found in the
+-- 2026-12-02 lockdown audit. No sign it was used: the only non-school
+-- profile is the owner's own test account, and every officer row is a
+-- known school account.
+-- After this, the remaining profiles policies are: own-row SELECT, officer
+-- SELECT, officer UPDATE (approval), admin ALL — all through is_* helpers.
+drop policy if exists profiles_owner on public.profiles;
