@@ -1,18 +1,19 @@
 ---
 /**
- * /login — the entry gate. Public, standalone (no DashboardLayout).
+ * /login — the entry gate, and where a signed-out visit to / lands. Public,
+ * standalone (PublicLayout, not DashboardLayout).
  *
  * Error copy is a FIXED map keyed by ?error= — the callback only ever emits
  * 'domain' | 'auth-error' | 'pending' (see api/auth/callback.ts), and nothing
  * from the query string is ever reflected into the page. A valid same-origin
  * ?next= path is forwarded to /api/auth/signin, which stashes it in a cookie
  * for the OAuth callback to consume.
+ *
+ * DESIGN: the /about system (src/layouts/PublicLayout.astro) — the gold plane
+ * carries the club name, paper carries the one action. Side by side on wide
+ * screens; on a phone the gold plane shrinks to a band above the sign-in.
  */
-import '@fontsource/barlow-condensed/latin-500.css';
-import '@fontsource/barlow-condensed/latin-600.css';
-import '@fontsource/libre-baskerville/latin-400.css';
-import '@fontsource/libre-baskerville/latin-600.css';
-import '@fontsource/libre-baskerville/latin-700.css';
+import PublicLayout from '../layouts/PublicLayout.astro';
 import { getSession } from '../lib/auth';
 import { safeNextPath } from '../lib/next-redirect';
 
@@ -37,96 +38,99 @@ const signinHref = nextPath
   ? `/api/auth/signin?next=${encodeURIComponent(nextPath)}`
   : '/api/auth/signin';
 ---
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="color-scheme" content="light dark" />
-  <title>Sign in — Mitty Business Club</title>
-  <link rel="stylesheet" href="/styles/global.css" />
-</head>
-<body>
-  <!-- Club monogram, defined once for this standalone page. -->
-  <svg width="0" height="0" class="svgdefs" aria-hidden="true" focusable="false">
+<PublicLayout title="Sign in — Mitty Business Club">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
     <defs>
-      <g id="monogram" fill="none">
-        <circle cx="20" cy="20" r="18.25" stroke="#8E7B48" stroke-width="1.3"/>
-        <path d="M11 27.4h18M11 27.4V14.6l4.6 5.2L20 12l4.4 7.8 4.6-5.2v12.8" stroke="#8E7B48" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-        <path d="M20 6.4v3.4M18.4 8.1h3.2" stroke="#8E7B48" stroke-width="1.3" stroke-linecap="round"/>
-      </g>
+      <g id="crown"><path d="M6 46V16l14 12L32 8l12 20 14-12v30Z" fill="currentColor"/><rect x="6" y="51" width="52" height="7" fill="currentColor"/></g>
     </defs>
   </svg>
 
-  <div class="sheet">
-    <header class="pmark">
-      <svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><use href="#monogram"/></svg>
-      <span>Mitty Business Club</span>
-    </header>
+  <div class="split">
+    <section class="side on-gold" aria-label="Mitty Business Club">
+      <a class="mark" href="/about">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#crown"/></svg>
+        <span>Mitty Business Club</span>
+      </a>
+      <p class="display side__title" aria-hidden="true">
+        <span class="rise"><span>Mitty</span></span>
+        <span class="rise"><span>Business</span></span>
+        <span class="rise"><span>Club</span></span>
+      </p>
+      <p class="side__lede">
+        The student-run business club at Archbishop Mitty High School, San Jose.
+      </p>
+      <a class="side__link" href="/about">See what the club does</a>
+    </section>
 
     <main class="gate">
-      <svg class="gate__mark" width="72" height="72" viewBox="0 0 40 40" aria-hidden="true"><use href="#monogram"/></svg>
-      <h1>Member sign in</h1>
-      <p class="gate__sub">Meetings, announcements and check-ins for members and officers.</p>
+      <div class="gate__inner">
+        <h1 class="heading gate__title">Member sign in</h1>
+        <p class="gate__sub">Meetings, announcements and check-ins for members and officers.</p>
 
-      {errorMessage && <p class="gate__notice" role="alert">{errorMessage}</p>}
+        {errorMessage && <p class="gate__notice" role="alert">{errorMessage}</p>}
 
-      <a class="btn btn--wide gate__go" href={signinHref}>Sign in with Google</a>
+        <a class="btn gate__go" href={signinHref}>
+          <svg class="g" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/>
+            <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+            <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
+            <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/>
+          </svg>
+          Sign in with Google
+        </a>
 
-      <p class="gate__foot">
-        Sign in with your school Google account — you&rsquo;re in right away.
-      </p>
-
-      <p class="gate__about">
-        New here? <a href="/about">See what the club does</a>
-      </p>
+        {errorKey !== 'domain' && (
+          <p class="gate__foot">
+            Use your school account: @mittymonarch.com for students, @mitty.com
+            for faculty. You&rsquo;re in right away.
+          </p>
+        )}
+      </div>
     </main>
   </div>
-</body>
-</html>
+</PublicLayout>
 
 <style>
-  /* Page-local composition only — tokens and primitives come from global.css. */
-  .gate{
-    flex:1;
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
-    text-align:center;
-    padding:6vh 0 10vh;
+  .split{
+    display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+    min-height:100svh;
   }
-  .gate__mark{ flex:none; }
-  .gate h1{
-    margin-top:20px;
-    font-family:var(--f-serif); font-weight:600;
-    font-size:var(--t-34); line-height:1.1; color:var(--ink);
+  .side{
+    display:flex;flex-direction:column;align-items:flex-start;
+    padding:clamp(20px,3vw,40px) var(--gut) clamp(28px,4vw,56px);
   }
-  .gate__sub{
-    margin-top:10px;
-    font-size:var(--t-16); color:var(--ink-3); line-height:1.55;
-    max-width:32ch;
+  .side__title{
+    font-size:clamp(3rem,1rem + 7.4vw,8.5rem);
+    margin-top:auto;padding-top:48px;
   }
+  .side__lede{
+    margin-top:clamp(18px,2.5vw,28px);max-width:32ch;
+    font-size:var(--fs-lead);line-height:1.5;font-weight:460;
+  }
+  .side__link{
+    margin-top:14px;font-weight:640;
+    display:inline-flex;align-items:center;min-height:44px;
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.3em;
+  }
+  .side__link:hover{text-decoration-thickness:3px}
+
+  .gate{display:flex;align-items:center;justify-content:center;padding:clamp(32px,5vw,72px) var(--gut)}
+  .gate__inner{width:100%;max-width:400px}
+  .gate__title{font-size:var(--fs-h2)}
+  .gate__sub{margin-top:12px;color:var(--muted);max-width:34ch}
   .gate__notice{
-    margin-top:24px; width:100%; text-align:left;
-    border:1px solid var(--clay); border-left-width:3px;
-    background:var(--clay-bg); color:var(--ink);
-    border-radius:0 var(--r) var(--r) 0;
-    padding:12px 14px;
-    font-size:var(--t-14); line-height:1.5;
+    margin-top:24px;padding:12px 14px;
+    border-left:4px solid var(--gold);background:var(--panel);
+    font-size:.9688rem;line-height:1.5;
   }
-  .gate__go{ margin-top:24px; min-height:56px; }
-  .gate__foot{
-    margin-top:14px;
-    font-size:var(--t-12); color:var(--ink-3); line-height:1.6;
-    max-width:36ch;
-  }
-  .gate__about{
-    margin-top:28px;
-    font-size:var(--t-12); color:var(--ink-3); line-height:1.6;
-  }
-  /* A 12px text link is a ~17px tap target on a phone; pad the hit area to
-     ~44px without moving the line (the negative margin cancels the padding). */
-  .gate__about a{
-    color:var(--ink-3);
-    display:inline-block; padding:13px 4px; margin:-13px -4px;
+  .gate__go{width:100%;margin-top:28px;min-height:56px;font-size:1.0313rem}
+  .g{width:20px;height:20px;flex:none;background:#fff;border-radius:50%;padding:2px;box-sizing:content-box}
+  .gate__foot{margin-top:16px;color:var(--muted);font-size:var(--fs-sm);line-height:1.6}
+
+  /* Phone: the gold plane becomes a band above the sign-in. */
+  @media (max-width:860px){
+    .split{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+    .side__title{font-size:clamp(2.75rem,17vw,5.5rem);padding-top:clamp(36px,9vw,64px)}
+    .gate{align-items:flex-start}
   }
 </style>

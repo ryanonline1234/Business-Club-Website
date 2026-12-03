@@ -1,80 +1,45 @@
 ---
 /**
- * /about — the PUBLIC showcase page. The one page you'd show a student who
- * has never joined: what the club has done (recaps + photos), who runs it,
- * and a pointer to the school's official clubs page.
+ * /about — the PUBLIC front page: what the club does, the meetings it has
+ * held, the games from those meetings, and who runs it. Linked from /login
+ * ("See what the club does"), which is where a signed-out visit to / lands.
  *
- * NO GUARD, BY DESIGN. This page is public. It reads through supabaseAdmin,
- * so THE SELECT LISTS BELOW ARE THE PRIVACY BOUNDARY — they may name only:
- *   events   → id, title, start_time, category, recap   (never created_by)
+ * NO GUARD, BY DESIGN. The page is public and reads through supabaseAdmin, so
+ * THE SELECT LISTS BELOW ARE THE PRIVACY BOUNDARY. Signed out, it may name:
+ *   events   → id, title, start_time, category, recap   (never created_by,
+ *              location or description — those are members-only, exactly as
+ *              on /meetings/[id])
  *   photos   → storage_path, caption, event_id
- *   profiles → name, role, bio — officers only (role in admin/treasurer,
- *              status approved). Never email, never member rows, never
- *              counts of members, never attendance.
- * events.id is selected ONLY to join photos to their event server-side; no
- * id of any kind is ever rendered into the DOM.
+ *   profiles → a COUNT of approved officers. No names, no emails, no member
+ *              counts, never attendance.
+ * Officer names, roles and bios load ONLY for an approved signed-in member
+ * (2026-12-02 lockdown: no student names readable signed out). That makes
+ * the page vary by session, so it is never cached by the CDN.
+ * events.id is rendered only as a /meetings/<id> link; those pages are public
+ * (2026-10-26) and /meetings lists the same ids.
  *
- * FAIL-SOFT, BY DESIGN (deploy-order constraint): the bio/recap columns and
- * the photos table are applied to the database BY HAND, possibly after this
- * code deploys. Every read of them tolerates "column/relation does not
- * exist" by retrying without the new column (or dropping the section) and
- * rendering that section empty — never a 500. This is public-content
- * rendering, not auth; auth elsewhere still fails closed.
+ * FAIL-SOFT, BY DESIGN: the recap column and the photos table were applied
+ * by hand; every read tolerates "column/relation does not exist" by retrying
+ * without it or rendering that section empty, never a 500. This is
+ * public-content rendering, not auth; auth elsewhere still fails closed.
  *
- * DESIGN — BOLD GRAPHIC v2. Still deliberately NOT the portal's Warm system:
- * three inks (near-black, vegas gold, one signal red), zero border-radius,
- * full-bleed bands instead of cards, heavy condensed uppercase display type,
- * serif for reading text, dark mode = same gold band with black type rather
- * than inversion. v2 turns the poster into a full experience:
- *   · 100svh masthead — viewport-scale title, the middle line set as a gold
- *     OUTLINE (fills on hover), live San Jose clock, a slowly rotating seal,
- *     and the tape promoted to a solid gold band at the fold.
- *   · "Sec. 00 — The pitch": a manifesto whose lines arrive as outlines and
- *     FILL with ink as they enter; the last line wipes in as a gold-on-black
- *     slab.
- *   · Every photo renders as a GOLD DUOTONE (grayscale + gold multiply), so
- *     any phone photo lands on-palette; hover/focus restores full color —
- *     the record, in living color.
- *   · Unattached photos become a full-bleed horizontal rail (scroll-snap).
- *   · A signal-red scroll progress hair, a square cursor follower in
- *     difference blend, magnetic primary buttons, and a giant cropped
- *     outline wordmark bleeding off the footer.
- * Standalone: no DashboardLayout, no global.css; everything it needs is in
- * this file.
- *
- * MOTION: CSS + one small inline vanilla script, no libraries. Every
- * hidden-until-revealed style is TRIPLE-GATED behind `html.js` (added by an
- * inline head script) AND `prefers-reduced-motion: no-preference` AND
- * `screen` — with JS off or reduced motion on the page is simply static and
- * fully visible, and print always gets every section, revealed or not.
- * Scroll-driven extras (progress hair, hero drift, wordmark rise) sit behind
- * @supports (animation-timeline) and degrade to static. Cursor + magnetism
- * additionally require (pointer:fine). Transform/opacity/filter only; the
- * perpetual loops are the masthead tape and the rotating seal.
+ * DESIGN: see src/layouts/PublicLayout.astro. Gold hero → paper meetings →
+ * ink games band → paper officers → gold footer; hard cuts between grounds.
  */
-import '@fontsource/barlow-condensed/latin-500.css';
-import '@fontsource/barlow-condensed/latin-600.css';
-import '@fontsource/barlow-condensed/latin-700.css';
-import '@fontsource/barlow-condensed/latin-800.css';
-import '@fontsource/libre-baskerville/latin-400.css';
-import '@fontsource/libre-baskerville/latin-400-italic.css';
-import '@fontsource/libre-baskerville/latin-700.css';
-/* Hashed URLs for the two above-the-fold faces, preloaded in <head> so a slow
-   connection never rebuilds the masthead in Arial Narrow mid-choreography.
-   Vite content-hashes assets, so these dedupe to the exact URLs the
-   @fontsource CSS above already references. */
-import barlowDisplayWoff2 from '@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2?url';
-import baskervilleWoff2 from '@fontsource/libre-baskerville/files/libre-baskerville-latin-400-normal.woff2?url';
+import PublicLayout from '../layouts/PublicLayout.astro';
 import { supabaseAdmin } from '../lib/supabase';
 import { PUBLIC_SUPABASE_URL } from '../lib/env';
+import { getSession } from '../lib/auth';
+import { ACTIVITIES } from '../lib/activities';
 
-/* Public page, no session, no Set-Cookie: safe to let the CDN carry it. */
-Astro.response.headers.set(
-  'Cache-Control',
-  'public, max-age=0, s-maxage=60, stale-while-revalidate=600'
-);
+const session = await getSession(Astro.request, Astro.response.headers);
+const member = session?.isApproved ? session : null;
 
-interface PastEventRow {
+/* Varies by session (officer names) and may carry refreshed auth cookies:
+   never let a shared cache store it. */
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+interface EventRow {
   id: string;
   title: string;
   start_time: string;
@@ -94,10 +59,8 @@ interface OfficerRow {
 
 const nowIso = new Date().toISOString();
 
-/** Past non-cancelled events, newest first — 'completed' is a legitimate past
- *  state alongside 'active' (attendance.astro counts both the same way).
- *  `recap` fails soft to null pre-migration. */
-async function loadPastEvents(): Promise<PastEventRow[]> {
+/** Past non-cancelled meetings, newest first. `recap` fails soft to null. */
+async function loadPastEvents(): Promise<EventRow[]> {
   const res = await supabaseAdmin
     .from('events')
     .select('id, title, start_time, category, recap')
@@ -105,9 +68,8 @@ async function loadPastEvents(): Promise<PastEventRow[]> {
     .lt('start_time', nowIso)
     .order('start_time', { ascending: false })
     .limit(24);
-  if (!res.error) return (res.data ?? []) as PastEventRow[];
+  if (!res.error) return (res.data ?? []) as EventRow[];
 
-  // Most likely the recap column doesn't exist yet (STEP 17 not run).
   console.error('[pages/about] events+recap query failed; retrying without recap', {
     code: res.error.code,
     message: res.error.message,
@@ -126,27 +88,24 @@ async function loadPastEvents(): Promise<PastEventRow[]> {
     });
     return [];
   }
-  return ((retry.data ?? []) as Omit<PastEventRow, 'recap'>[]).map((e) => ({
-    ...e,
-    recap: null,
-  }));
+  return ((retry.data ?? []) as Omit<EventRow, 'recap'>[]).map((e) => ({ ...e, recap: null }));
 }
 
-/** Total past non-cancelled events — the section's poster numeral. null on failure. */
-async function loadHeldCount(): Promise<number | null> {
+/** The next scheduled meeting, if any — the same fields /meetings shows signed out. */
+async function loadNextEvent(): Promise<Omit<EventRow, 'recap'> | null> {
   const res = await supabaseAdmin
     .from('events')
-    .select('id', { count: 'exact', head: true })
-    .in('status', ['active', 'completed'])
-    .lt('start_time', nowIso);
+    .select('id, title, start_time, category')
+    .eq('status', 'active')
+    .gte('start_time', nowIso)
+    .order('start_time', { ascending: true })
+    .limit(1)
+    .maybeSingle();
   if (res.error) {
-    console.error('[pages/about] events count failed', {
-      code: res.error.code,
-      message: res.error.message,
-    });
+    console.error('[pages/about] next-event query failed', { code: res.error.code, message: res.error.message });
     return null;
   }
-  return res.count;
+  return (res.data as Omit<EventRow, 'recap'> | null) ?? null;
 }
 
 /** Photos, newest first. The table may not exist yet (STEP 18) — fail soft. */
@@ -166,13 +125,29 @@ async function loadPhotos(): Promise<PhotoRow[]> {
   return (res.data ?? []) as PhotoRow[];
 }
 
-/** Approved officers only. `bio` fails soft to null pre-migration. */
+const OFFICER_ROLES = ['admin', 'treasurer'];
+
+/** How many officers — the only officer fact a signed-out visitor gets. */
+async function loadOfficerCount(): Promise<number | null> {
+  const res = await supabaseAdmin
+    .from('profiles')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'approved')
+    .in('role', OFFICER_ROLES);
+  if (res.error) {
+    console.error('[pages/about] officer count failed', { code: res.error.code, message: res.error.message });
+    return null;
+  }
+  return res.count;
+}
+
+/** Officer names, roles and bios — called ONLY for an approved member. */
 async function loadOfficers(): Promise<OfficerRow[]> {
   const res = await supabaseAdmin
     .from('profiles')
     .select('name, role, bio')
     .eq('status', 'approved')
-    .in('role', ['admin', 'treasurer'])
+    .in('role', OFFICER_ROLES)
     .order('role', { ascending: true }) // 'admin' sorts before 'treasurer'
     .order('name', { ascending: true });
   if (!res.error) return (res.data ?? []) as OfficerRow[];
@@ -185,7 +160,7 @@ async function loadOfficers(): Promise<OfficerRow[]> {
     .from('profiles')
     .select('name, role')
     .eq('status', 'approved')
-    .in('role', ['admin', 'treasurer'])
+    .in('role', OFFICER_ROLES)
     .order('role', { ascending: true })
     .order('name', { ascending: true });
   if (retry.error) {
@@ -198,36 +173,63 @@ async function loadOfficers(): Promise<OfficerRow[]> {
   return ((retry.data ?? []) as Omit<OfficerRow, 'bio'>[]).map((o) => ({ ...o, bio: null }));
 }
 
-const [pastEvents, heldCountRaw, photos, officers] = await Promise.all([
+const [pastEvents, nextEvent, photos, officerCount, officers] = await Promise.all([
   loadPastEvents(),
-  loadHeldCount(),
+  loadNextEvent(),
   loadPhotos(),
-  loadOfficers(),
+  loadOfficerCount(),
+  member ? loadOfficers() : Promise.resolve([] as OfficerRow[]),
 ]);
-const heldCount = heldCountRaw ?? pastEvents.length;
 
 /* ── Presentation ──────────────────────────────────────────────────────── */
 
 const hasText = (s: string | null | undefined): s is string => (s ?? '').trim() !== '';
-
-/** Plain text → paragraphs. Newlines are the officer's paragraph breaks. */
 const paras = (text: string): string[] =>
-  text
-    .split(/\r?\n+/)
-    .map((p) => p.trim())
-    .filter((p) => p !== '');
+  text.split(/\r?\n+/).map((p) => p.trim()).filter((p) => p !== '');
 
-/* Recapped events lead the broadsheet; the rest follow, reverse-chron. */
-const recapped = pastEvents.filter((e) => hasText(e.recap));
-const brief = pastEvents.filter((e) => !hasText(e.recap));
-const shown = [...recapped, ...brief].slice(0, 12);
-const shownRecapped = shown.filter((e) => hasText(e.recap));
-const shownBrief = shown.filter((e) => !hasText(e.recap));
+const TZ = 'America/Los_Angeles';
+const fmt = (iso: string, opts: Intl.DateTimeFormatOptions): string => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-US', { timeZone: TZ, ...opts }).format(d);
+};
+const longDate = (iso: string) => fmt(iso, { weekday: 'long', month: 'long', day: 'numeric' });
+const timeOf = (iso: string) => fmt(iso, { hour: 'numeric', minute: '2-digit' });
 
-/* Photos join to the events on display; photos of cancelled / future /
-   not-shown events are dropped (the backend allows attaching to cancelled
-   past events — this is where that gets filtered). Unattached photos get
-   the manifesto slot + the archive rail. */
+/* School year: August starts a new one. Labels the meetings section. */
+const pacParts = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: 'numeric' })
+  .formatToParts(new Date());
+const pacYear = Number(pacParts.find((p) => p.type === 'year')?.value);
+const pacMonth = Number(pacParts.find((p) => p.type === 'month')?.value);
+const startYear = pacMonth >= 8 ? pacYear : pacYear - 1;
+const schoolYear = `${startYear}–${String((startYear + 1) % 100).padStart(2, '0')}`;
+
+const catLabel = (c: string | null): string => {
+  const t = (c ?? '').trim() || 'meeting';
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+const isMeeting = (c: string | null): boolean => ((c ?? '').trim() || 'meeting').toLowerCase() === 'meeting';
+const roleLabel = (role: string): string =>
+  role === 'admin' ? 'Admin' : role === 'treasurer' ? 'Treasurer' : 'Officer';
+const initialsOf = (name: string | null): string => {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'MB';
+  const first = parts[0].charAt(0);
+  const last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : '';
+  return (first + last).toUpperCase() || 'MB';
+};
+
+/* The hero card: the next meeting when one is scheduled, else the latest. */
+const latest = pastEvents[0] ?? null;
+const feature = nextEvent
+  ? { kind: 'Next meeting', ev: nextEvent }
+  : latest
+    ? { kind: 'Latest meeting', ev: latest }
+    : null;
+
+/* Meetings list: the most recent twelve. Photos join to the meetings shown;
+   photos with no meeting go in the "Around the club" strip. */
+const shown = pastEvents.slice(0, 12);
 const shownIds = new Set(shown.map((e) => e.id));
 const photosByEvent = new Map<string, PhotoRow[]>();
 const unattached: PhotoRow[] = [];
@@ -243,15 +245,6 @@ for (const p of photos) {
   photosByEvent.set(p.event_id, list);
 }
 
-/* The newest unattached photo becomes the manifesto's duotone plate; the
-   rest run in the full-bleed archive rail. Zero photos → both slots vanish. */
-const manifestoShot: PhotoRow | null = unattached[0] ?? null;
-const railPhotos = unattached.slice(1);
-
-/* Poster stats. Never member counts — events, photos and officers only. */
-const photosCount = photos.filter((p) => hasText(p.storage_path)).length;
-const officersCount = officers.length;
-
 /* storage_path is server-generated (photos/<uuid>.<ext>) but treated as
    data: segment-encoded, and only ever emitted into a src attribute. */
 const photoUrl = (storagePath: string): string =>
@@ -260,1193 +253,368 @@ const photoUrl = (storagePath: string): string =>
     .map(encodeURIComponent)
     .join('/')}`;
 
-/* ── Pacific-local dates (club time; the server runs in UTC) ───────────── */
-const TZ = 'America/Los_Angeles';
-const fmt = (iso: string, opts: Intl.DateTimeFormatOptions): string => {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('en-US', { timeZone: TZ, ...opts }).format(d);
-};
+/* Games: the PUBLIC activities only (officer activities hold answer keys and
+   are never listed here), each with the meeting it was played at. */
+const eventById = new Map(pastEvents.map((e) => [e.id, e]));
+const games = ACTIVITIES.filter((a) => a.audience === 'public').map((a) => {
+  const at = a.meetings.map((id) => eventById.get(id)).find(Boolean) ?? null;
+  return { ...a, at };
+});
 
-const now = new Date();
-const pacMonth = Number(
-  new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'numeric' }).format(now)
-);
-const pacYear = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric' }).format(now);
-const season =
-  pacMonth >= 8 ? 'Fall' : pacMonth >= 6 ? 'Summer' : pacMonth >= 3 ? 'Spring' : 'Winter';
-const seasonLabel = `${season} ${pacYear}`;
-
-const catLabel = (c: string | null): string => {
-  const t = (c ?? '').trim() || 'meeting';
-  return t.charAt(0).toUpperCase() + t.slice(1);
-};
-
-const roleLabel = (role: string): string =>
-  role === 'admin' ? 'Admin' : role === 'treasurer' ? 'Treasurer' : 'Officer';
-
-const initialsOf = (name: string | null): string => {
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'MB';
-  const first = parts[0].charAt(0);
-  const last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : '';
-  return (first + last).toUpperCase() || 'MB';
-};
-
-const idx2 = (i: number): string => String(i + 1).padStart(2, '0');
-
-const numeral = String(heldCount).padStart(2, '0');
-
-/* The masthead tape — the page's one ambient loop. Repeated so each half of
-   the track is wider than any viewport; the CSS loops it seamlessly. */
-const tapeUnit = `Mitty Business Club ✱ Archbishop Mitty High School ✱ San Jose, California ✱ ${seasonLabel} ✱ `;
-const tape = tapeUnit.repeat(4);
+const officerTotal = member ? officers.length : (officerCount ?? 0);
 ---
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="color-scheme" content="light dark" />
-  <!-- Browser chrome joins the masthead plane — the poster runs edge to edge. -->
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#0A0A0A" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
-  <meta
-    name="description"
-    content="What the Mitty Business Club has done and who runs it — the student business club at Archbishop Mitty High School, San Jose."
-  />
-  <title>Mitty Business Club — What we do</title>
-  <link rel="preload" as="font" type="font/woff2" href={barlowDisplayWoff2} crossorigin />
-  <link rel="preload" as="font" type="font/woff2" href={baskervilleWoff2} crossorigin />
-  <!-- Motion gate: hidden-until-revealed styles apply ONLY under html.js.
-       With scripts off this never runs and every section renders visible. -->
-  <script is:inline>document.documentElement.classList.add('js');</script>
-</head>
-<body>
+<PublicLayout
+  title="Mitty Business Club"
+  description="The student-run business club at Archbishop Mitty High School in San Jose: our meetings, the games we play, and who runs it."
+>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <g id="crown"><path d="M6 46V16l14 12L32 8l12 20 14-12v30Z" fill="currentColor"/><rect x="6" y="51" width="52" height="7" fill="currentColor"/></g>
+    </defs>
+  </svg>
 
-  <!-- Signal-red reading progress hair. Pure CSS scroll-timeline; hidden
-       where unsupported, in print, and under reduced motion. -->
-  <div class="prog" aria-hidden="true"></div>
+  <!-- ── Hero: the gold plane ─────────────────────────────────────────── -->
+  <header class="hero on-gold">
+    <nav class="wrap bar" aria-label="Site">
+      <a class="mark" href="/about" aria-label="Mitty Business Club, about">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#crown"/></svg>
+        <span>Mitty Business Club</span>
+      </a>
+      <a class="bar__link hide-sm" href="/meetings">Meetings</a>
+      {member
+        ? <a class="btn btn--sm" href="/">Open the portal</a>
+        : <a class="btn btn--sm" href="/login">Sign in</a>}
+    </nav>
 
-  <!-- Square cursor follower (dot + ring, difference blend). Display is
-       gated to html.js + pointer:fine + motion-OK; JS drives transforms. -->
-  <div class="cur curd" aria-hidden="true"></div>
-  <div class="cur curr" aria-hidden="true"></div>
-
-  <!-- ── MASTHEAD — the full-viewport poster ──────────────────────────── -->
-  <header class="mast">
-    <div class="wrap topline r r1">
-      <svg class="crown" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 46V16l14 12L32 8l12 20 14-12v30Z" fill="currentColor"/><rect x="6" y="51" width="52" height="7" fill="currentColor"/></svg>
-      <span class="lab schooltop">Student club</span>
-      <span class="micro clockw" data-clock aria-hidden="true">San Jose, California</span>
-      <a class="btn gold signin" href="/login" data-mag>Member sign in</a>
-    </div>
-
-    <div class="titlewrap">
-      <p class="lab school r r2">Archbishop Mitty High School &nbsp;·&nbsp; San Jose, California</p>
-      <h1 class="dsp title">
-        <span class="tl"><span class="tw">Mitty</span></span>
-        <span class="tl"><span class="tw o">Business</span></span>
-        <span class="tl"><span class="tw">Club<span class="dot" aria-hidden="true"></span></span></span>
+    <div class="wrap hero__body">
+      <p class="hero__school">Archbishop Mitty High School, San Jose</p>
+      <h1 class="display hero__title">
+        <span class="rise"><span>Mitty</span></span>
+        <span class="rise"><span>Business</span></span>
+        <span class="rise"><span>Club</span></span>
       </h1>
-    </div>
 
-    <div class="wrap mastfoot r r3">
-      <p class="stand">
-        The student-run business club at Archbishop Mitty. This page is the record —
-        what we&rsquo;ve done, and who we are.
-      </p>
-      <div class="seal" aria-hidden="true">
-        <svg viewBox="0 0 120 120">
-          <defs>
-            <path id="sealpath" d="M60,60 m-47,0 a47,47 0 1,1 94,0 a47,47 0 1,1 -94,0" fill="none"/>
-          </defs>
-          <g class="sealtxt">
-            <text textLength="292" lengthAdjust="spacingAndGlyphs">
-              <textPath href="#sealpath">MITTY BUSINESS CLUB ✱ SAN JOSE ✱ THE RECORD ✱ </textPath>
-            </text>
-          </g>
-          <path class="sealarw" d="M60 46v24m0 0-8-8m8 8 8-8"/>
-        </svg>
-      </div>
-    </div>
+      <div class="hero__foot">
+        <p class="hero__lede">
+          The student-run business club at Archbishop Mitty. Here&rsquo;s every
+          meeting we&rsquo;ve held this year, the games we played at them, and
+          who runs the club.
+        </p>
 
-    <div class="marq r r4" aria-hidden="true">
-      <div class="tape">
-        <span class="lab">{tape}</span>
-        <span class="lab">{tape}</span>
+        {feature && (
+          <a class="next fade-late" href={`/meetings/${feature.ev.id}`}>
+            <span class="next__kind">{feature.kind}</span>
+            <span class="heading next__title">{feature.ev.title}</span>
+            <span class="next__when">
+              {longDate(feature.ev.start_time)}, {timeOf(feature.ev.start_time)}
+            </span>
+            <span class="next__go">See the meeting</span>
+          </a>
+        )}
       </div>
     </div>
   </header>
 
   <main>
-
-    <!-- ── SEC. 00 — THE PITCH ─────────────────────────────────────────── -->
-    <section class="pitch" aria-labelledby="pitch-h">
-      <div class="wrap">
-        <div class="kickrow io">
-          <span class="micro">Sec. 00 &nbsp;·&nbsp; The pitch</span>
-          <svg class="reg" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="5.5"/><path d="M10 1v18M1 10h18"/></svg>
-        </div>
-        <h2 class="dsp mstat" id="pitch-h">
-          <span class="ml io">No hype.</span>
-          <span class="ml io">No highlight reel.</span>
-          <span class="ml m3 io"><span class="mslab">Just the record.</span></span>
-        </h2>
-        <div class="pitchrow">
-          <p class="serifnote pnote io">
-            Every event on this page actually happened — dated, filed, and written
-            up by the officers who ran it. If it&rsquo;s not on the record, we
-            didn&rsquo;t do it. That&rsquo;s the whole pitch.
-          </p>
-          {manifestoShot && (
-            <figure class="mph io">
-              <div class="ph">
-                <img
-                  src={photoUrl(manifestoShot.storage_path)}
-                  alt={manifestoShot.caption ?? ''}
-                  loading="lazy"
-                  decoding="async"
-                  width="800"
-                  height="600"
-                />
-              </div>
-              {hasText(manifestoShot.caption) && (
-                <figcaption class="micro mcap">{manifestoShot.caption}</figcaption>
-              )}
-            </figure>
-          )}
-        </div>
-      </div>
-    </section>
-
-    <!-- ── SEC. 01 — WHAT WE'VE DONE ───────────────────────────────────── -->
-    <section class="block" aria-labelledby="done-h">
-
-      <div class="band">
-        <div class="strip"><div class="wrap stripline io">
-          <span class="micro">Sec. 01 &nbsp;·&nbsp; The record &nbsp;·&nbsp; {seasonLabel}</span>
-          <svg class="reg" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="5.5"/><path d="M10 1v18M1 10h18"/></svg>
-        </div></div>
-        <div class="inner"><div class="wrap">
-          <div class="lockup io">
-            <span class="hero-num" aria-hidden="true"><span class="hn" data-n={heldCount}>{numeral}</span></span>
-            <div class="rest">
-              <h2 class="dsp" id="done-h">What we&rsquo;ve done</h2>
-              <p class="micro sub2">
-                {shown.length === 0
-                  ? 'The record opens with our first event'
-                  : `${heldCount} ${heldCount === 1 ? 'event' : 'events'} held so far`}
-              </p>
-            </div>
-          </div>
-        </div></div>
-        <div class="strip top"><div class="wrap statline io">
-          <span class="micro">{heldCount} {heldCount === 1 ? 'event' : 'events'} on the record</span>
-          {photosCount > 0 && (
-            <span class="micro"><span class="sep" aria-hidden="true">✱&nbsp;&nbsp;</span>{photosCount} {photosCount === 1 ? 'photo' : 'photos'} in the archive</span>
-          )}
-          {officersCount > 0 && (
-            <span class="micro"><span class="sep" aria-hidden="true">✱&nbsp;&nbsp;</span>{officersCount} {officersCount === 1 ? 'officer' : 'officers'} at the desk</span>
-          )}
-        </div></div>
+    <!-- ── Meetings ─────────────────────────────────────────────────────── -->
+    <section class="wrap block" aria-labelledby="meetings-h">
+      <div class="block__head">
+        <h2 class="heading block__title" id="meetings-h">Meetings, {schoolYear}</h2>
+        <p class="block__note">
+          {pastEvents.length === 0
+            ? 'Our first meeting is coming up. It will show up here once it happens.'
+            : `${pastEvents.length} ${pastEvents.length === 1 ? 'meeting' : 'meetings'} so far. Each one has its own page.`}
+        </p>
       </div>
 
-      {shown.length === 0 && (
-        <div class="wrap zero">
-          <p class="dsp zero-l io">Season one</p>
-          <p class="dsp zero-l io"><span class="zero-inv">Starts now</span><span class="zstar" aria-hidden="true">✱</span></p>
-          <p class="serifnote zeronote io">
-            Nothing on the record yet — our first meetings are coming. Check back
-            after the first event, and the story starts here.
-          </p>
-        </div>
-      )}
-
-      {shownRecapped.length > 0 && (
-        <div class="wrap feed">
-          {shownRecapped.map((e, i) => {
+      {shown.length > 0 && (
+        <ol class="mlist">
+          {shown.map((e) => {
             const eventPhotos = photosByEvent.get(e.id) ?? [];
             return (
-              <article class="post io">
-                <div class="date">
-                  <div class="d">{fmt(e.start_time, { day: '2-digit' })}</div>
-                  <div class="m micro">
-                    {fmt(e.start_time, { month: 'short', year: 'numeric' })}<br />
-                    {fmt(e.start_time, { weekday: 'long' })}
+              <li class="mrow">
+                <a class="mrow__link" href={`/meetings/${e.id}`}>
+                  <span class="mrow__date" aria-hidden="true">
+                    <span class="mrow__month">{fmt(e.start_time, { month: 'short' })}</span>
+                    <span class="mrow__day">{fmt(e.start_time, { day: 'numeric' })}</span>
+                  </span>
+                  <span class="mrow__text">
+                    <span class="heading mrow__title">{e.title}</span>
+                    <span class="mrow__meta">
+                      {isMeeting(e.category) ? '' : `${catLabel(e.category)}, `}{fmt(e.start_time, { weekday: 'long' })}, {timeOf(e.start_time)}
+                    </span>
+                    {hasText(e.recap) && (
+                      <span class="mrow__recap">
+                        {paras(e.recap).map((p) => <span class="mrow__p">{p}</span>)}
+                      </span>
+                    )}
+                  </span>
+                  <svg class="mrow__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </a>
+                {eventPhotos.length > 0 && (
+                  <div class="shots" role="group" aria-label={`Photos from ${e.title}`}>
+                    {eventPhotos.map((p) => (
+                      <figure class="shot">
+                        <img src={photoUrl(p.storage_path)} alt={p.caption ?? ''} loading="lazy" decoding="async" width="800" height="600" />
+                        {hasText(p.caption) && <figcaption>{p.caption}</figcaption>}
+                      </figure>
+                    ))}
                   </div>
-                  <div class="pidx micro" aria-hidden="true">№&nbsp;{idx2(i)}</div>
-                </div>
-                <div class="art">
-                  <span class="chip">{catLabel(e.category)}</span>
-                  <h3 class="dsp">{e.title}</h3>
-                  <div class="prose">
-                    {paras(e.recap ?? '').map((p) => <p>{p}</p>)}
-                  </div>
-                  {eventPhotos.length > 0 && (
-                    <div class="shots" role="group" aria-label={`Photos from ${e.title}`}>
-                      {eventPhotos.map((p) => (
-                        <div class="ph">
-                          <img
-                            src={photoUrl(p.storage_path)}
-                            alt={p.caption ?? ''}
-                            loading="lazy"
-                            decoding="async"
-                            width="800"
-                            height="600"
-                          />
-                          {hasText(p.caption) && <span class="cap micro" aria-hidden="true">{p.caption}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
+                )}
+              </li>
             );
           })}
-        </div>
+        </ol>
       )}
 
-      <!-- Below: when NO recap exists yet (the launch-week page), the zero
-           state's "Season one" lockup stays, scaled down, above the rows —
-           the page must not get WORSE the moment the club starts succeeding. -->
-      {shownBrief.length > 0 && (
-        <div class="wrap">
-          {shownRecapped.length > 0 ? (
-            <p class="lab alsoh">More from the season</p>
-          ) : (
-            <div class="opener io">
-              <p class="dsp open-l"><span class="zero-inv">Season one</span><span class="zstar" aria-hidden="true">✱</span></p>
-              <p class="serifnote opennote">
-                The record is open — {heldCount === 1
-                  ? 'the first event is in the book'
-                  : 'the first events are in the book'}, and the write-ups are
-                on their way. The story starts here.
-              </p>
-            </div>
-          )}
-          <div class="rows">
-            {shownBrief.map((e) => (
-              <div class="brief io">
-                <span class="dnum" aria-hidden="true">
-                  {fmt(e.start_time, { day: '2-digit' })}
-                  <small>{fmt(e.start_time, { month: 'short' })}</small>
-                </span>
-                <span class="ttl">
-                  <span class="dsp t">{e.title}</span>
-                  <span class="l">
-                    {catLabel(e.category)} &nbsp;·&nbsp; {fmt(e.start_time, { month: 'long', day: 'numeric', year: 'numeric' })}
-                  </span>
-                </span>
-                <span class="arw" aria-hidden="true">→</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {railPhotos.length > 0 && (
-        <div class="life io">
-          <div class="wrap"><p class="lab alsoh">Around the club &nbsp;·&nbsp; drag sideways</p></div>
-          <div class="bleed">
-            <div class="rail" tabindex="0" role="region" aria-label="Photo archive — scrolls sideways">
-              {railPhotos.map((p) => (
-                <div class="ph">
-                  <img
-                    src={photoUrl(p.storage_path)}
-                    alt={p.caption ?? ''}
-                    loading="lazy"
-                    decoding="async"
-                    width="800"
-                    height="600"
-                  />
-                  {hasText(p.caption) && <span class="cap micro" aria-hidden="true">{p.caption}</span>}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
+      <p class="block__more"><a class="btn btn--line" href="/meetings">All meetings</a></p>
     </section>
 
-    <!-- ── SEC. 02 — ABOUT US ──────────────────────────────────────────── -->
-    <section class="block who" aria-labelledby="who-h">
-      <div class="wrap">
-        <header class="sechead io">
-          <span class="tick" aria-hidden="true"></span>
-          <p class="lab kick">Sec. 02 &nbsp;·&nbsp; About us &nbsp;·&nbsp; The officers</p>
-          <h2 class="dsp" id="who-h">Who we are</h2>
-        </header>
+    {unattached.length > 0 && (
+      <section class="wrap block block--tight" aria-labelledby="around-h">
+        <h2 class="heading block__title" id="around-h">Around the club</h2>
+        <div class="rail" tabindex="0" role="region" aria-label="Photos, scrolls sideways">
+          {unattached.map((p) => (
+            <figure class="shot">
+              <img src={photoUrl(p.storage_path)} alt={p.caption ?? ''} loading="lazy" decoding="async" width="800" height="600" />
+              {hasText(p.caption) && <figcaption>{p.caption}</figcaption>}
+            </figure>
+          ))}
+        </div>
+      </section>
+    )}
 
-        {officers.length === 0 ? (
-          <div class="state io">
-            <span class="tick" aria-hidden="true"></span>
-            <p class="dsp state-h">Officer profiles are coming.</p>
-            <p class="serifnote">Check back soon to meet the team that runs the club.</p>
+    <!-- ── Games: the ink band ──────────────────────────────────────────── -->
+    {games.length > 0 && (
+      <section class="games" aria-labelledby="games-h">
+        <div class="wrap">
+          <div class="block__head">
+            <h2 class="heading block__title" id="games-h">Games from our meetings</h2>
+            <p class="block__note">Teams played these at our meetings, and they still run here.</p>
           </div>
-        ) : (
-          <ul class="officers">
-            {officers.map((o, i) => (
-              <li class="off io">
-                <p class="micro oix" aria-hidden="true">№&nbsp;{idx2(i)}</p>
-                <div class="offhead">
-                  <span class="ini2" aria-hidden="true">{initialsOf(o.name)}</span>
-                  <div class="offid">
-                    <p class="dsp nm">{o.name ?? 'Officer'}</p>
-                    <span class={o.role === 'admin' ? 'badge admin' : 'badge treas'}>
-                      {roleLabel(o.role)}
-                    </span>
-                  </div>
-                </div>
+          <ul class="glist">
+            {games.map((g) => (
+              <li class="game">
+                <h3 class="heading game__title">{g.title}</h3>
+                <p class="game__sum">{g.summary}</p>
+                {g.at && (
+                  <p class="game__at">
+                    Played at the {g.at.title}, {fmt(g.at.start_time, { month: 'long', day: 'numeric' })}
+                  </p>
+                )}
+                <a class="btn btn--gold game__go" href={`/activities/${g.slug}/`}>
+                  Open {g.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+    )}
+
+    <!-- ── Officers ─────────────────────────────────────────────────────── -->
+    <section class="wrap block" aria-labelledby="who-h">
+      <div class="block__head">
+        <h2 class="heading block__title" id="who-h">Who runs it</h2>
+        <p class="block__note">
+          {officerTotal > 0
+            ? `${officerTotal} student ${officerTotal === 1 ? 'officer runs' : 'officers run'} the club.`
+            : 'Student officers run the club.'}
+          {!member && ' Their names are for members only: sign in with your school Google account to see them.'}
+        </p>
+      </div>
+
+      {member ? (
+        officers.length > 0 && (
+          <ul class="olist">
+            {officers.map((o) => (
+              <li class="officer">
+                <span class="officer__ini" aria-hidden="true">{initialsOf(o.name)}</span>
+                <span class="officer__id">
+                  <span class="heading officer__name">{o.name ?? 'Officer'}</span>
+                  <span class="officer__role">{roleLabel(o.role)}</span>
+                </span>
                 {hasText(o.bio) && (
-                  <div class="bio">
-                    {paras(o.bio).map((p) => <p>{p}</p>)}
-                  </div>
+                  <div class="officer__bio">{paras(o.bio).map((p) => <p>{p}</p>)}</div>
                 )}
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        )
+      ) : (
+        <p class="block__more"><a class="btn" href="/login?next=%2Fabout">Sign in to see the officers</a></p>
+      )}
     </section>
-
   </main>
 
-  <!-- ── FOOTER BAND ───────────────────────────────────────────────────── -->
-  <footer class="night">
-    <div class="wrap io">
-      <span class="tick" aria-hidden="true"></span>
-      <p class="lab k">Sec. 03 &nbsp;·&nbsp; Find us</p>
-      <h2 class="dsp fh">Come see for yourself.</h2>
-      <div class="fx">
+  <!-- ── Footer: the gold plane again ─────────────────────────────────── -->
+  <footer class="foot on-gold">
+    <div class="wrap">
+      <h2 class="display foot__title">Come see for yourself.</h2>
+      <div class="foot__actions">
+        {member
+          ? <a class="btn" href="/meetings">See upcoming meetings</a>
+          : <a class="btn" href="/login">Sign in with your school account</a>}
         <a
-          class="btn gold"
+          class="btn btn--line"
           href="https://www.mitty.com/student-activities/clubs"
           target="_blank"
           rel="noopener"
-          data-mag
-        >See us on the Mitty club page ↗</a>
-        <a class="btn ghost" href="/login">Member sign in</a>
+        >Mitty&rsquo;s clubs page<span class="sr-only"> (opens in a new tab)</span></a>
       </div>
-      <div class="tailrow">
-        <p class="micro tail">
-          Mitty Business Club &nbsp;·&nbsp; Archbishop Mitty High School &nbsp;·&nbsp; San Jose, California
-        </p>
-        <svg class="reg" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="5.5"/><path d="M10 1v18M1 10h18"/></svg>
-      </div>
-      <p class="micro colo">Three inks &nbsp;·&nbsp; two typefaces &nbsp;·&nbsp; zero libraries — set by the club, for the record.</p>
-    </div>
-    <div class="wmclip" aria-hidden="true">
-      <span class="dsp wm">Mitty Business Club</span>
+      <p class="foot__small">
+        Mitty Business Club at Archbishop Mitty High School, San Jose, California.
+      </p>
     </div>
   </footer>
+</PublicLayout>
 
-  <!-- Scroll choreography + ambient details. is:inline so it ships in the
-       document itself — no separate module fetch to fail. Mutates classList,
-       textContent and style transforms only; never builds HTML from data. -->
-  <script is:inline>
-    (function () {
-      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      var fine = window.matchMedia('(pointer: fine)').matches;
-      var items = Array.prototype.slice.call(document.querySelectorAll('.io'));
-      var hn = document.querySelector('.hn');
+<style>
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
-      function settleAll() {
-        items.forEach(function (el) { el.classList.add('in'); });
-      }
-
-      /* ── The live San Jose clock. Decorative (aria-hidden); seconds only
-         when motion is welcome, minutes otherwise. */
-      var ck = document.querySelector('[data-clock]');
-      if (ck) {
-        var tick = function () {
-          try {
-            var t = new Intl.DateTimeFormat('en-US', {
-              timeZone: 'America/Los_Angeles',
-              hour: 'numeric',
-              minute: '2-digit',
-              second: reduce ? undefined : '2-digit',
-              hour12: true
-            }).format(new Date());
-            ck.textContent = 'San Jose · ' + t + ' PT';
-          } catch (err) { /* keep the static fallback text */ }
-        };
-        tick();
-        setInterval(tick, reduce ? 15000 : 1000);
-      }
-
-      /* ── The poster numeral counts 0 → N as its band reveals. Below 5 the
-         count is a two-frame flicker, not a payoff — the server-rendered
-         numeral simply rises in its slab. */
-      function countUp() {
-        if (!hn || reduce) return;
-        var target = parseInt(hn.getAttribute('data-n') || '0', 10);
-        if (!isFinite(target) || target < 5) return;
-        var t0 = null;
-        var dur = 700;
-        function step(t) {
-          if (t0 === null) t0 = t;
-          var p = Math.min((t - t0) / dur, 1);
-          var eased = 1 - Math.pow(1 - p, 3); /* ease-out cubic */
-          var v = String(Math.round(eased * target));
-          hn.textContent = v.length < 2 ? '0' + v : v;
-          if (p < 1) requestAnimationFrame(step);
-        }
-        requestAnimationFrame(step);
-      }
-
-      /* ── Square cursor: dot tracks raw, ring lerps behind. Difference
-         blend, fine pointers only, and never under reduced motion. */
-      if (fine && !reduce) {
-        var cd = document.querySelector('.curd');
-        var cr = document.querySelector('.curr');
-        if (cd && cr) {
-          var mx = -100, my = -100, rx = -100, ry = -100, live = false;
-          document.addEventListener('mousemove', function (e) {
-            mx = e.clientX; my = e.clientY;
-            if (!live) {
-              live = true; rx = mx; ry = my;
-              document.documentElement.classList.add('curlive');
-            }
-          }, { passive: true });
-          document.addEventListener('mouseover', function (e) {
-            var hit = e.target && e.target.closest
-              ? e.target.closest('a, button, .brief, .ph, .off') : null;
-            cr.classList.toggle('grow', !!hit);
-          }, { passive: true });
-          (function loop() {
-            rx += (mx - rx) * 0.16;
-            ry += (my - ry) * 0.16;
-            cd.style.transform = 'translate3d(' + mx + 'px,' + my + 'px,0)';
-            cr.style.transform = 'translate3d(' + rx + 'px,' + ry + 'px,0)';
-            requestAnimationFrame(loop);
-          })();
-        }
-
-        /* Magnetic primaries — a small pull toward the cursor, capped. */
-        Array.prototype.forEach.call(document.querySelectorAll('[data-mag]'), function (el) {
-          el.addEventListener('mousemove', function (e) {
-            var b = el.getBoundingClientRect();
-            var dx = (e.clientX - (b.left + b.width / 2)) * 0.22;
-            var dy = (e.clientY - (b.top + b.height / 2)) * 0.28;
-            dx = Math.max(-10, Math.min(10, dx));
-            dy = Math.max(-8, Math.min(8, dy));
-            el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-          }, { passive: true });
-          el.addEventListener('mouseleave', function () {
-            el.style.transform = '';
-          });
-        });
-      }
-
-      if (reduce || !('IntersectionObserver' in window)) {
-        settleAll();
-        return;
-      }
-      try {
-        var io = new IntersectionObserver(function (entries, obs) {
-          /* Stagger PER BATCH: whatever reveals together staggers together
-             (60ms, capped). An element arriving alone gets ZERO delay —
-             scrolled-to content must never lag the scroll. */
-          var k = 0;
-          entries.forEach(function (entry) {
-            if (!entry.isIntersecting) return;
-            entry.target.style.transitionDelay = (Math.min(k, 6) * 60) + 'ms';
-            k += 1;
-            entry.target.classList.add('in');
-            obs.unobserve(entry.target);
-            if (entry.target.classList.contains('lockup')) countUp();
-          });
-        }, { threshold: 0, rootMargin: '0px 0px -10% 0px' });
-
-        /* At the top of the page the masthead choreography (~950ms) is
-           playing; hold the first reveals until the title settles so two
-           entrances never compete. Arriving mid-page, start at once. */
-        var atTop = (window.scrollY || window.pageYOffset || 0) < 40;
-        setTimeout(function () {
-          items.forEach(function (el) { io.observe(el); });
-        }, atTop ? 700 : 0);
-      } catch (err) {
-        settleAll();
-      }
-    })();
-  </script>
-
-</body>
-</html>
-
-<style is:global>
-/* ═══════════════════════════════════════════════════════════════════
-   BOLD GRAPHIC v2 — the club's public poster voice, at full volume.
-   Three inks. Zero radius. Type is the layout.
-   Scoped to this standalone page; the portal's Warm system is untouched.
-   ═══════════════════════════════════════════════════════════════════ */
-
-:root{
-  color-scheme:light dark;
-
-  /* THE THREE INKS. gold is a PLANE, never ink on bone (2.02:1) — wherever
-     gold meets a light ground it carries a black edge. */
-  --gold:#C5B358;
-  --gold-deep:#665935;   /* the only gold allowed as text on bone — 6.6:1 */
-  --signal:#E2452B;
-  --signal-ink:#C2361E;
-  --black:#0A0A0A;
-  --bone:#FBFAF8;
-
-  /* GROUND — light */
-  --ground:#FBFAF8;
-  --ground-2:#F0EDE4;
-  --text:#16150F;
-  --muted:#5B564A;
-  --rule:#0A0A0A;
-  --rule-soft:#B9B09A;
-
-  /* THE GOLD PLANE — committed in BOTH themes. Black type, nothing else. */
-  --band-bg:var(--gold);
-  --band-fg:#0A0A0A;
-  --band-dim:#3E3616;
-
-  /* THE NIGHT PLANE — the footer. Does not flip either. */
-  --night-bg:#0A0A0A;
-  --night-fg:#FBFAF8;
-  --night-dim:#B9B3A5;
-
-  --goldtext:var(--gold-deep);
-  --mast-bg:#0A0A0A;
-  --mast-fg:#FBFAF8;
-  --mast-dim:#9A9488;
-
-  /* TYPE. Self-hosted via @fontsource; system stacks as fallback. */
-  --display:'Barlow Condensed','Arial Narrow','Helvetica Neue',Helvetica,sans-serif;
-  --ui:'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;
-  --editorial:'Libre Baskerville',Georgia,'Palatino Linotype',Palatino,serif;
-
-  /* ONE SCALE — one base, one ratio (1.5) — plus three poster sizes that
-     answer to the viewport, not the ratio: the masthead, the manifesto,
-     and the mega numeral. */
-  --f-base:clamp(.95rem,.72rem + .98vw,1.35rem);
-  --f-h3:calc(var(--f-base) * 1.5);
-  --f-h2:calc(var(--f-base) * 2.25);
-  --f-h1:calc(var(--f-base) * 3.375);
-  --f-num:calc(var(--f-base) * 5.0625);
-  --f-title:clamp(3.8rem,17.5vw,18rem);
-  --f-state:clamp(2.6rem,9vw,9.5rem);
-  --f-mega:clamp(5.5rem,19vw,17rem);
-
-  /* TWO LABEL TOKENS. There is no third. Micro sits at 10px — the mobile
-     legibility floor is 9px and this page doesn't ride the floor. */
-  --lab-size:.6875rem; --lab-track:.17em;
-  --micro-size:.625rem; --micro-track:.22em;
-
-  /* THREE BORDER WEIGHTS, each with a job. */
-  --w-hair:1px;
-  --w-sec:3px;
-  --w-plane:6px;
-
-  /* MOTION TOKENS — one exit-less grammar: things ARRIVE.
-     out = decelerate (entrances); rise = long settle for display type.
-     Four durations, each with a job: micro = hover/press, soft = image
-     glide, reveal = scroll fades, rise = display type. No magic numbers. */
-  --ease-out:cubic-bezier(0,0,.2,1);
-  --ease-rise:cubic-bezier(.16,1,.3,1);
-  --t-micro:150ms;
-  --t-soft:300ms;
-  --t-reveal:500ms;
-  --t-rise:650ms;
-
-  --gut:clamp(16px,4vw,40px);
-  --frame:1120px;
-
-  /* Print grain — inline SVG turbulence, tiled. Self-contained; reads as
-     gray speckle on every plane at low opacity. */
-  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-@media (prefers-color-scheme:dark){
-  :root{
-    /* Raised off #000 so the black masthead still reads as its own block.
-       The gold plane and the night plane do NOT flip — one system, two themes. */
-    --ground:#2A2620;
-    --ground-2:#332F27;
-    --text:#EFEBE1;
-    --muted:#A39C8C;
-    --rule:#EFEBE1;
-    --rule-soft:#6B6353;
-    --signal-ink:#FF7F66;
-    --goldtext:#D6C87F;
-    --mast-bg:#000000;
+  /* ── Hero ── */
+  .hero{padding-bottom:clamp(36px,6vw,80px)}
+  .hero__body{padding-top:clamp(24px,5vw,64px)}
+  .hero__school{
+    font-weight:560;font-size:var(--fs-lead);color:var(--on-gold-2);
+    margin-bottom:clamp(14px,2vw,24px);
   }
-}
-
-/* ---------- RESET ---------- */
-*,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{
-  margin:0;
-  background:var(--ground);
-  color:var(--text);
-  font-family:var(--ui);
-  font-size:16px;
-  line-height:1.45;
-  -webkit-font-smoothing:antialiased;
-}
-img,svg{display:block;max-width:100%}
-a{color:inherit}
-h1,h2,h3,p,figure,figcaption,ul,ol{margin:0}
-ul,ol{list-style:none;padding:0}
-::selection{background:var(--gold);color:var(--black)}
-
-:focus-visible{outline:3px solid var(--goldtext);outline-offset:2px}
-.mast :focus-visible,.band :focus-visible,.night :focus-visible{outline-color:currentColor}
-/* The gold buttons compute BLACK text — currentColor would put a black ring
-   on a black plane. The primary actions get a bone ring on the dark planes;
-   the 2px offset shows the plane between fill and ring, so it reads even
-   when the hover state turns the fill bone. */
-.mast .btn.gold:focus-visible,.night .btn.gold:focus-visible{outline-color:var(--bone)}
-
-/* ---------- TYPE UTILITIES ---------- */
-.dsp{
-  font-family:var(--display);
-  font-weight:800;
-  text-transform:uppercase;
-  line-height:.87;
-  letter-spacing:.008em;
-  font-synthesis-weight:none;
-  hyphens:auto;
-  overflow-wrap:anywhere;
-}
-.lab,.micro{font-family:var(--ui);font-weight:800;text-transform:uppercase;line-height:1.3}
-.lab{font-size:var(--lab-size);letter-spacing:var(--lab-track)}
-.micro{font-size:var(--micro-size);letter-spacing:var(--micro-track)}
-
-.wrap{max-width:var(--frame);margin:0 auto;padding-left:var(--gut);padding-right:var(--gut)}
-
-/* ---------- PRINT DETAILS (shared) ---------- */
-/* Grain sits between each plane's background and its content — loud enough
-   to SEE at arm's length (texture nobody can perceive is decoration serving
-   nobody). The gold plane carries the most; ink still wins on contrast. */
-.mast,.band,.night{position:relative;isolation:isolate}
-.mast::before,.band::before,.night::before{
-  content:"";position:absolute;inset:0;z-index:-1;
-  background-image:var(--grain);opacity:.08;pointer-events:none;
-}
-.band::before{opacity:.12}
-/* Registration mark — the pressman's crosshair. Rewards a second look. */
-.reg{width:14px;height:14px;flex:none;opacity:.75}
-/* Signal-red tick — punctuation that wipes in as a section arrives. */
-.tick{display:block;width:34px;height:8px;background:var(--signal)}
-
-/* ---------- READING PROGRESS (scroll-timeline; enabled below) ---------- */
-.prog{display:none}
-
-/* ---------- CURSOR (pointer:fine; enabled below) ---------- */
-.cur{display:none}
-
-/* ---------- BUTTONS ---------- */
-.btn{
-  display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  min-height:48px;padding:13px 20px;border:var(--w-sec) solid var(--rule);
-  background:var(--rule);color:var(--ground);
-  font-family:var(--ui);font-weight:800;font-size:var(--lab-size);
-  letter-spacing:var(--lab-track);text-transform:uppercase;
-  cursor:pointer;text-decoration:none;text-align:center;
-  touch-action:manipulation;
-  transition:transform var(--t-micro) var(--ease-out),background-color var(--t-micro) var(--ease-out),color var(--t-micro) var(--ease-out),border-color var(--t-micro) var(--ease-out);
-}
-.btn:hover{background:var(--gold);border-color:var(--black);color:var(--black)}
-.btn:active{transform:translateY(2px)}
-/* gold never floats on a light ground — it always carries a black edge */
-.btn.gold{background:var(--gold);border-color:var(--black);color:var(--black)}
-.btn.gold:hover{background:var(--bone);border-color:var(--black);color:var(--black)}
-.night .btn.ghost{background:transparent;border-color:var(--night-fg);color:var(--night-fg)}
-.night .btn.ghost:hover{background:var(--night-fg);color:var(--night-bg)}
-
-/* ---------- MASTHEAD — the full-viewport poster ---------- */
-.mast{
-  background:var(--mast-bg);color:var(--mast-fg);
-  display:flex;flex-direction:column;
-  min-height:100svh;
-  padding:18px 0 0;
-}
-.topline{
-  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
-  width:100%;
-  padding-bottom:16px;
-  border-bottom:var(--w-hair) solid rgba(251,250,248,.28);
-}
-.crown{width:32px;height:32px;color:var(--gold);flex:none}
-.schooltop{color:var(--mast-dim);margin-right:auto}
-.clockw{color:var(--mast-dim);font-variant-numeric:tabular-nums}
-
-/* The title breaks out of the frame — viewport-scale, edge to edge. */
-.titlewrap{
-  margin-block:auto;
-  padding:clamp(28px,5vh,72px) var(--gut) clamp(18px,3vh,44px);
-}
-.school{color:var(--mast-dim);margin-bottom:clamp(14px,2.5vh,28px)}
-.title{font-size:var(--f-title);line-height:.82;letter-spacing:-.004em}
-/* Each masthead line is its own clip window; the word rises up into it. */
-.tl{display:block;overflow:hidden}
-.tw{display:inline-block}
-/* The middle line is set as an OUTLINE in gold — it fills when touched. */
-.tw.o{
-  color:transparent;
-  -webkit-text-stroke:max(1.5px,.012em) var(--gold);
-  transition:color var(--t-soft) var(--ease-out);
-}
-.title:hover .tw.o{color:var(--gold)}
-@supports not (-webkit-text-stroke:1px #000){
-  .tw.o{color:var(--gold)}
-}
-/* The red full stop after CLUB — punctuation, set in the third ink. */
-.dot{display:inline-block;width:.13em;height:.13em;background:var(--signal);margin-left:.07em}
-
-.mastfoot{
-  display:flex;align-items:flex-end;justify-content:space-between;
-  gap:clamp(18px,4vw,48px);flex-wrap:wrap;
-  width:100%;
-  padding-bottom:clamp(18px,3.5vh,40px);
-}
-.stand{
-  font-family:var(--editorial);
-  font-size:calc(var(--f-base) * 1.02);
-  line-height:1.65;
-  max-width:44ch;
-}
-
-/* The rotating seal — circular text, arrow at heart. Decorative. */
-.seal{width:clamp(96px,11vw,142px);flex:none;color:var(--gold)}
-.seal text{
-  font-family:var(--ui);font-weight:800;font-size:8.6px;
-  letter-spacing:.14em;text-transform:uppercase;fill:currentColor;
-}
-.sealarw{stroke:var(--bone);stroke-width:2.5;fill:none}
-.sealtxt{transform-box:view-box;transform-origin:center}
-
-/* The tape — promoted to a solid gold band at the fold. Decorative. */
-.marq{
-  overflow:hidden;
-  background:var(--gold);
-  border-top:var(--w-sec) solid var(--black);
-}
-.tape{display:flex;width:max-content;color:var(--black);padding:12px 0}
-.tape .lab{white-space:nowrap;padding-right:2.5em;font-size:.8rem}
-
-/* ---------- SEC. 00 — THE PITCH ---------- */
-.pitch{padding:clamp(52px,9vw,120px) 0 clamp(44px,7vw,96px)}
-.kickrow{
-  display:flex;align-items:center;justify-content:space-between;gap:14px;
-  border-top:var(--w-sec) solid var(--rule);
-  padding-top:10px;color:var(--muted);
-}
-.mstat{font-size:var(--f-state);line-height:.94;margin-top:clamp(30px,5.5vw,68px)}
-.ml{display:block}
-.mslab{
-  display:inline-block;background:var(--black);color:var(--gold);
-  padding:.05em .18em .11em;margin-top:.06em;
-  -webkit-text-stroke:0;
-}
-.pitchrow{
-  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  gap:clamp(24px,4.5vw,72px);align-items:end;
-  margin-top:clamp(34px,6vw,84px);
-}
-@media (max-width:760px){ .pitchrow{grid-template-columns:1fr} }
-.pnote{
-  font-family:var(--editorial);font-style:italic;
-  font-size:calc(var(--f-base) * 1.06);line-height:1.7;
-  color:var(--muted);max-width:46ch;
-}
-.mph{min-width:0}
-.mcap{display:block;margin-top:10px;color:var(--muted)}
-
-/* ---------- SECTIONS ---------- */
-.block{padding:0 0 clamp(44px,7vw,84px)}
-.sechead{border-bottom:var(--w-sec) solid var(--rule);padding-bottom:12px}
-.sechead .kick{color:var(--muted);margin:12px 0 10px}
-.sechead h2{font-size:clamp(2.6rem,7vw,6.4rem)}
-.who{padding-top:clamp(36px,6vw,64px)}
-
-/* ---------- THE GOLD PLANE ---------- */
-.band{
-  background:var(--band-bg);color:var(--band-fg);
-  border-top:var(--w-sec) solid var(--black);
-  border-bottom:var(--w-sec) solid var(--black);
-  margin-bottom:clamp(10px,2vw,20px);
-}
-.band .strip{border-bottom:var(--w-hair) solid currentColor;padding:9px 0}
-.band .strip.top{border-bottom:0;border-top:var(--w-hair) solid currentColor}
-.stripline{display:flex;align-items:center;justify-content:space-between;gap:14px}
-.statline{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--band-dim)}
-.statline .sep{color:var(--band-fg)}
-.band .inner{padding:clamp(22px,3.2vw,40px) 0}
-.lockup{display:flex;align-items:flex-end;gap:clamp(14px,2.4vw,26px);flex-wrap:wrap}
-.hero-num{
-  font-family:var(--display);font-weight:800;
-  font-size:var(--f-mega);line-height:.78;letter-spacing:-.02em;
-  padding:.06em .09em .1em;
-  background:var(--band-fg);color:var(--band-bg);
-  flex:none;overflow:hidden;
-}
-.hn{display:inline-block;font-variant-numeric:tabular-nums}
-.lockup .rest{min-width:0;flex:1 1 220px;padding-bottom:.3em}
-.lockup h2{font-size:var(--f-h1)}
-.sub2{margin-top:10px;color:var(--band-dim)}
-
-/* ---------- SEASON ONE — the designed empty state ---------- */
-.zero{padding-top:clamp(28px,5vw,56px)}
-.zero-l{font-size:clamp(2.6rem,1rem + 7.2vw,7rem);line-height:.92}
-.zero-inv{
-  display:inline-block;background:var(--black);color:var(--gold);
-  padding:.03em .14em .09em;margin-top:.08em;
-}
-.zstar{
-  display:inline-block;color:var(--signal);
-  font-size:.55em;margin-left:.14em;vertical-align:.34em;
-}
-.zeronote{margin-top:20px}
-
-/* ---------- SEASON ONE, UNDERWAY — events on the record, no recaps yet.
-   The zero state's inverted lockup at reduced scale, sitting above the
-   rows until the first write-up replaces it. ---------- */
-.opener{padding:clamp(26px,4.5vw,52px) 0 clamp(14px,2.5vw,24px)}
-.open-l{font-size:clamp(2.2rem,1rem + 5vw,4.75rem);line-height:.92}
-.opennote{margin-top:16px}
-
-/* ---------- BROADSHEET FEED ---------- */
-.feed{padding-top:clamp(8px,1.6vw,16px)}
-.post{
-  display:flex;gap:clamp(14px,3vw,34px);
-  padding:clamp(22px,3vw,36px) 0;
-  border-bottom:var(--w-hair) solid var(--rule-soft);
-}
-.post .date{flex:none;width:clamp(64px,10vw,124px)}
-.post .date .d{
-  font-family:var(--display);font-weight:800;
-  font-size:calc(var(--f-base) * 3.4);line-height:.82;letter-spacing:-.01em;
-  color:var(--text);
-}
-.post .date .m{margin-top:8px;color:var(--muted)}
-.post .date .pidx{margin-top:12px;color:var(--signal-ink)}
-.post .art{flex:1;min-width:0}
-.chip{
-  display:inline-block;border:var(--w-sec) solid currentColor;
-  padding:4px 10px 3px;margin-bottom:12px;
-  font-family:var(--ui);font-weight:800;font-size:var(--micro-size);
-  letter-spacing:var(--micro-track);text-transform:uppercase;
-}
-.post h3{font-size:var(--f-h2);margin-bottom:14px}
-.prose p{
-  font-family:var(--editorial);font-size:1.0625rem;line-height:1.65;
-  max-width:64ch;margin:0 0 14px;
-}
-.prose p:last-child{margin-bottom:0}
-/* Broadsheet drop cap on the opening paragraph. */
-.prose > p:first-child::first-letter{
-  font-family:var(--editorial);font-weight:700;
-  font-size:3.1em;line-height:.78;
-  float:left;padding:.08em .12em 0 0;
-}
-
-/* ---------- PHOTOS — the gold duotone plate ----------
-   Every photo prints in the club's inks: grayscale under a gold multiply.
-   Hover / keyboard focus lifts the plate to full color. Print gets color. */
-.ph{position:relative;overflow:hidden;background:var(--black);isolation:isolate}
-.ph img{
-  width:100%;height:100%;aspect-ratio:4/3;object-fit:cover;
-  filter:grayscale(1) contrast(1.06) brightness(.92);
-}
-.ph::after{
-  content:"";position:absolute;inset:0;z-index:1;
-  background:var(--gold);mix-blend-mode:multiply;opacity:.85;
-  pointer-events:none;
-}
-.ph .cap{
-  position:absolute;left:0;bottom:0;z-index:2;max-width:92%;
-  background:var(--black);color:var(--gold);
-  padding:6px 10px 5px;
-}
-.ph:hover img,.ph:focus-visible img{filter:none;transform:scale(1.03)}
-.ph:hover::after,.ph:focus-visible::after{opacity:0}
-
-/* Photo strip inside an article: images butted together on a black plane.
-   Fixed aspect so nothing reflows while they load. */
-.shots{
-  display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));
-  gap:3px;padding:3px;background:var(--black);
-  margin-top:18px;
-}
-
-@media (max-width:640px){
-  .post{flex-direction:column;gap:12px}
-  .post .date{width:auto;display:flex;align-items:baseline;gap:10px}
-  .post .date .m br{display:none}
-  .post .date .pidx{margin-top:0;margin-left:auto}
-}
-
-/* ---------- COMPACT ROWS (events without recaps) ---------- */
-.alsoh{color:var(--muted);margin:clamp(24px,4vw,40px) 0 0}
-.rows{border-top:var(--w-sec) solid var(--rule);margin-top:12px}
-.brief{
-  display:flex;align-items:center;gap:clamp(12px,2vw,22px);
-  padding:15px 0;border-bottom:var(--w-hair) solid var(--rule-soft);
-}
-.brief .dnum{
-  flex:none;width:clamp(52px,7vw,76px);
-  font-family:var(--display);font-weight:800;
-  font-size:var(--f-h2);line-height:.85;
-}
-.brief .dnum small{
-  display:block;margin-top:5px;
-  font-family:var(--ui);font-weight:800;font-size:var(--micro-size);
-  letter-spacing:var(--micro-track);text-transform:uppercase;color:var(--muted);
-}
-.brief .ttl{flex:1;min-width:0}
-.brief .t{display:block;font-size:var(--f-h3)}
-.brief .l{
-  display:block;margin-top:5px;color:var(--muted);
-  font-family:var(--ui);font-weight:800;font-size:var(--micro-size);
-  letter-spacing:var(--micro-track);text-transform:uppercase;
-}
-.brief .arw{
-  flex:none;font-family:var(--ui);font-weight:800;font-size:1.35rem;
-  color:var(--goldtext);opacity:0;transform:translateX(-10px);
-}
-
-/* ---------- THE ARCHIVE RAIL — full-bleed, scroll-snap ---------- */
-.life{padding-top:6px}
-.life .alsoh{margin-bottom:12px}
-.bleed{padding-left:max(var(--gut),calc((100vw - var(--frame))/2 + var(--gut)))}
-.rail{
-  display:flex;gap:3px;padding:3px;background:var(--black);
-  overflow-x:auto;overscroll-behavior-x:contain;
-  scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;
-  scrollbar-width:none;
-}
-.rail::-webkit-scrollbar{display:none}
-.rail .ph{flex:0 0 clamp(230px,34vw,430px);scroll-snap-align:start}
-
-/* ---------- OFFICERS ---------- */
-.officers{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:clamp(22px,3.4vw,44px);
-  padding-top:clamp(22px,3.4vw,40px);
-}
-@media (max-width:820px){ .officers{grid-template-columns:1fr} }
-.off{border-top:var(--w-sec) solid var(--rule);padding-top:16px;min-width:0}
-.oix{color:var(--signal-ink);margin-bottom:12px}
-.offhead{display:flex;align-items:center;gap:14px}
-.ini2{
-  width:52px;height:52px;flex:none;display:grid;place-items:center;
-  font-family:var(--display);font-weight:800;font-size:1.35rem;
-  background:var(--gold);color:var(--black);border:var(--w-sec) solid var(--black);
-}
-.offid{min-width:0}
-.off .nm{font-size:clamp(2rem,4.6vw,4.1rem)}
-.badge{
-  display:inline-block;margin-top:8px;padding:5px 9px 4px;white-space:nowrap;
-  font-family:var(--ui);font-weight:800;font-size:var(--micro-size);
-  letter-spacing:var(--micro-track);text-transform:uppercase;
-}
-.badge.admin{background:var(--black);color:var(--gold)}
-.badge.treas{border:var(--w-sec) solid var(--goldtext);color:var(--goldtext);padding:2px 6px 1px}
-.bio{margin-top:16px}
-.bio p{
-  font-family:var(--editorial);font-size:1rem;line-height:1.65;
-  max-width:54ch;margin:0 0 12px;
-}
-.bio p:last-child{margin-bottom:0}
-
-/* ---------- EMPTY STATE (about us) ---------- */
-.state{border:var(--w-sec) solid var(--rule);padding:clamp(20px,3vw,32px);margin-top:24px}
-.state .tick{margin-bottom:16px}
-.state-h{font-size:var(--f-h2)}
-.serifnote{
-  margin-top:12px;font-family:var(--editorial);font-size:1rem;line-height:1.6;
-  color:var(--muted);max-width:44ch;
-}
-
-/* ---------- FOOTER — THE NIGHT PLANE ---------- */
-.night{
-  background:var(--night-bg);color:var(--night-fg);
-  border-top:var(--w-plane) solid var(--gold);
-  padding:clamp(30px,5vw,56px) 0 0;
-}
-.night .k{color:var(--gold);margin-top:14px}
-.night .fh{font-size:clamp(2.8rem,8vw,7.5rem);margin-top:12px}
-.fx{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
-.night .btn.gold{border-color:var(--gold)}
-.night .btn.gold:hover{background:var(--night-fg);border-color:var(--night-fg)}
-.tailrow{
-  display:flex;align-items:center;justify-content:space-between;gap:14px;
-  margin-top:clamp(24px,4vw,40px);
-}
-.tail{color:var(--night-dim)}
-.colo{color:var(--night-dim);opacity:.75;margin-top:10px}
-
-/* The cropped wordmark — an outline whisper bleeding off the page edge. */
-.wmclip{overflow:hidden;margin-top:clamp(20px,4vw,44px)}
-.wm{
-  display:block;white-space:nowrap;text-align:center;
-  font-size:clamp(4.5rem,15.5vw,19rem);line-height:.8;
-  color:transparent;
-  -webkit-text-stroke:max(1px,.01em) rgba(251,250,248,.3);
-  transform:translateY(30%);
-  user-select:none;
-}
-@supports not (-webkit-text-stroke:1px #000){
-  .wm{color:rgba(251,250,248,.12)}
-}
-
-@media (max-width:640px){
-  .fx .btn{flex:1 1 100%}
-}
-
-/* ---------- MICRO-INTERACTIONS (hover/press) ----------
-   150ms decelerate. box-shadow on .ini2 is paint, not composite — accepted
-   on a 52px tile for the offset-print misregistration effect. */
-.off .ini2{transition:transform var(--t-micro) var(--ease-out),box-shadow var(--t-micro) var(--ease-out)}
-.off:hover .ini2{transform:translate(-3px,-3px);box-shadow:3px 3px 0 var(--signal)}
-.brief .ttl{transition:transform var(--t-micro) var(--ease-out)}
-.brief .dnum{transition:color var(--t-micro) linear}
-.brief .arw{transition:opacity var(--t-micro) var(--ease-out),transform var(--t-micro) var(--ease-out)}
-.brief:hover .ttl{transform:translateX(6px)}
-.brief:hover .dnum{color:var(--signal-ink)}
-.brief:hover .arw{opacity:1;transform:none}
-.ph img{transition:filter var(--t-soft) var(--ease-out),transform var(--t-soft) var(--ease-out)}
-.ph::after{transition:opacity var(--t-soft) var(--ease-out)}
-
-/* ═══════════════════ MOTION ═══════════════════
-   TRIPLE-GATED. Every hidden-until-revealed state requires `html.js`
-   (scripts actually ran) AND motion-OK AND an actual screen — print gets
-   the whole page, revealed or not. No JS → this block's .js selectors
-   never match → page fully visible, static. Reduced motion → block never
-   applies → same. Transform/opacity/filter only. */
-@media screen and (prefers-reduced-motion:no-preference){
-
-  /* Masthead load choreography (time-driven; above the fold).
-     1. topline fades up            60ms
-     2. title lines rise, staggered 120/210/300ms, 650ms settle
-     3. red full stop pops          780ms
-     4. school kicker + foot row    480/560ms
-     5. tape fades in               640ms, then loops ambiently
-     The script holds the first scroll reveals ~700ms when the page opens
-     at the top, so nothing below competes with this. */
-  html.js .r{opacity:0;animation:fadeup var(--t-reveal) var(--ease-out) forwards}
-  html.js .r1{animation-delay:60ms}
-  html.js .r2{animation-delay:480ms}
-  html.js .r3{animation-delay:560ms}
-  html.js .r4{animation-delay:640ms}
-  html.js .tw{transform:translateY(108%);animation:rise var(--t-rise) var(--ease-rise) forwards}
-  html.js .tl:nth-of-type(1) .tw{animation-delay:120ms}
-  html.js .tl:nth-of-type(2) .tw{animation-delay:210ms}
-  html.js .tl:nth-of-type(3) .tw{animation-delay:300ms}
-  html.js .dot{transform:scale(0);animation:pop var(--t-soft) var(--ease-out) 780ms forwards}
-
-  /* The perpetual loops. Linear is correct for a constant-speed tape;
-     the seal turns once every 28 seconds. */
-  .tape{animation:marq 38s linear infinite}
-  .sealtxt{animation:spin 28s linear infinite}
-
-  /* Scroll entrances: fade-up, 500ms decelerate / 650ms settle. The 60ms
-     stagger is assigned PER IO BATCH by the script — whatever reveals
-     together staggers together; an item arriving alone starts instantly. */
-  html.js .io{
-    opacity:0;transform:translateY(16px);
-    transition:opacity var(--t-reveal) var(--ease-out),transform var(--t-rise) var(--ease-rise);
+  .hero__title{font-size:var(--fs-display)}
+  .hero__foot{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:clamp(24px,5vw,72px);align-items:end;
+    margin-top:clamp(28px,4.5vw,56px);
   }
-  /* …except the brief rows, which arrive along their READING axis — the
-     row's hover glide, spoken at entrance scale. (Before .in so the
-     settled state still wins.) */
-  html.js .brief.io{transform:translateX(-18px)}
-  html.js .io.in{opacity:1;transform:none}
-
-  /* Red ticks wipe in with their section — punctuation in motion. */
-  html.js .io .tick{transform:scaleX(0);transform-origin:0 50%;transition:transform var(--t-reveal) var(--ease-rise) 120ms}
-  html.js .io.in .tick{transform:scaleX(1)}
-
-  /* The poster numeral rises inside its black slab while JS counts it up. */
-  html.js .hn{transform:translateY(112%);transition:transform var(--t-rise) var(--ease-rise) 80ms}
-  html.js .lockup.in .hn{transform:none}
-
-  /* The manifesto arrives as an OUTLINE and fills with ink; the last line
-     wipes in as a gold-on-black slab. Declared after .io so the combined
-     transition list (including the fill) wins the cascade. */
-  html.js .ml:not(.m3){
-    color:transparent;
-    -webkit-text-stroke:max(1.25px,.012em) var(--rule-soft);
-    transition:opacity var(--t-reveal) var(--ease-out),
-               transform var(--t-rise) var(--ease-rise),
-               color 700ms var(--ease-out),
-               -webkit-text-stroke-color 700ms var(--ease-out);
-  }
-  html.js .ml.in:not(.m3){color:var(--text);-webkit-text-stroke-color:transparent}
-  @supports not (-webkit-text-stroke:1px #000){
-    html.js .ml:not(.m3){color:var(--muted);transition:opacity var(--t-reveal) var(--ease-out),transform var(--t-rise) var(--ease-rise),color 700ms var(--ease-out)}
-    html.js .ml.in:not(.m3){color:var(--text)}
-  }
-  html.js .m3 .mslab{clip-path:inset(0 100% 0 0);transition:clip-path 700ms var(--ease-rise) 150ms}
-  html.js .m3.in .mslab{clip-path:inset(0 0 0 0)}
-
-  /* Square cursor — dot + lerped ring in difference blend. Fine pointers
-     only; arrives on first mouse move (html.curlive set by the script). */
-  @media (pointer:fine){
-    html.js .cur{
-      display:block;position:fixed;top:0;left:0;z-index:2000;
-      pointer-events:none;mix-blend-mode:difference;opacity:0;
-      transition:opacity var(--t-soft) var(--ease-out);
-    }
-    html.js.curlive .cur{opacity:1}
-    .curd{width:7px;height:7px;margin:-3.5px 0 0 -3.5px;background:#fff}
-    .curr{
-      width:38px;height:38px;margin:-19px 0 0 -19px;
-      border:1.5px solid #fff;
-      transition:width .25s var(--ease-out),height .25s var(--ease-out),margin .25s var(--ease-out),opacity var(--t-soft) var(--ease-out);
-    }
-    .curr.grow{width:62px;height:62px;margin:-31px 0 0 -31px}
+  .hero__lede{font-size:var(--fs-lead);line-height:1.5;max-width:34ch;font-weight:460}
+  @media (max-width:820px){
+    .hero__foot{grid-template-columns:1fr}
   }
 
-  /* Scroll-driven extras — progressive enhancement on top of the gates.
-     Unsupported browsers simply never see them. */
-  @supports (animation-timeline:scroll(root)){
-    .prog{
-      display:block;position:fixed;top:0;left:0;right:0;height:3px;
-      z-index:1900;background:var(--signal);
-      transform-origin:0 50%;transform:scaleX(0);
-      animation:sprog linear both;animation-timeline:scroll(root);
-    }
-    /* The poster drifts up and thins as you leave it. */
-    html.js .titlewrap{
-      animation:hdrift linear both;animation-timeline:scroll(root);
-      animation-range:0px 90vh;
-    }
-    /* The buried wordmark rises a little as the footer arrives. */
-    html.js .wm{
-      animation:wmrise linear both;animation-timeline:view();
-      animation-range:entry 0% entry 100%;
-    }
+  /* The featured meeting: an ink panel on the gold plane. */
+  .next{
+    display:grid;gap:6px;justify-self:end;width:min(100%,420px);
+    padding:22px 24px 24px;
+    background:var(--on-gold);color:var(--gold);
+    text-decoration:none;
+    transition:transform var(--t-fast) var(--ease-out);
   }
-}
-@keyframes fadeup{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@keyframes rise{to{transform:none}}
-@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
-@keyframes marq{to{transform:translateX(-50%)}}
-@keyframes spin{to{transform:rotate(1turn)}}
-@keyframes sprog{to{transform:scaleX(1)}}
-@keyframes hdrift{to{transform:translateY(-6vh);opacity:.35}}
-@keyframes wmrise{from{transform:translateY(52%)}to{transform:translateY(26%)}}
+  .next:hover{transform:translateY(-3px)}
+  .next:focus-visible{outline-color:var(--on-gold)}
+  .next__kind{font-size:var(--fs-sm);font-weight:600;color:#D8CB8A}
+  .next__title{font-size:var(--fs-h3);color:#F6F5F0;margin-top:2px}
+  .next__when{color:#D4D0C0}
+  .next__go{
+    margin-top:12px;font-weight:640;color:var(--gold);
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.3em;
+  }
+  @media (max-width:820px){ .next{justify-self:stretch;width:100%} }
 
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation:none!important;transition:none!important}
-}
+  /* ── Sections on paper ── */
+  .block{padding-top:clamp(56px,8vw,112px);padding-bottom:clamp(16px,2vw,24px)}
+  .block--tight{padding-top:clamp(36px,5vw,64px)}
+  .block__head{
+    display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);
+    gap:12px clamp(24px,5vw,72px);align-items:end;
+    padding-bottom:clamp(18px,2.4vw,28px);
+  }
+  .block__title{font-size:var(--fs-h2)}
+  .block__note{color:var(--muted);max-width:46ch}
+  @media (max-width:820px){ .block__head{grid-template-columns:1fr} }
+  .block__more{margin-top:clamp(24px,3vw,36px)}
 
-/* Paper tells the truth: full-color photos, no chrome, everything visible. */
-@media print{
-  .prog,.cur{display:none!important}
-  .ph img{filter:none!important}
-  .ph::after{display:none!important}
-}
+  /* Meetings: one row per meeting, the whole row is the link. */
+  .mlist{border-top:2px solid var(--text)}
+  .mrow{border-bottom:1px solid var(--line)}
+  .mrow__link{
+    display:grid;grid-template-columns:4.5rem minmax(0,1fr) 24px;
+    gap:clamp(14px,3vw,36px);align-items:start;
+    padding:clamp(18px,2.4vw,26px) 4px;
+    text-decoration:none;color:inherit;
+    transition:background-color var(--t-fast) var(--ease-out);
+  }
+  .mrow__link:hover{background:var(--panel)}
+  .mrow__link:hover .mrow__title{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.18em}
+  .mrow__date{display:grid;line-height:1;font-variant-numeric:tabular-nums}
+  .mrow__month{font-size:var(--fs-sm);font-weight:600;color:var(--gold-ink)}
+  .mrow__day{font-size:2.5rem;font-weight:780;font-stretch:112%;letter-spacing:-.03em;margin-top:4px}
+  .mrow__text{display:grid;gap:4px;min-width:0}
+  .mrow__title{font-size:var(--fs-h3)}
+  .mrow__meta{color:var(--muted);font-size:.9688rem}
+  .mrow__recap{display:grid;gap:8px;margin-top:8px;max-width:62ch}
+  .mrow__chev{width:22px;height:22px;margin-top:8px;color:var(--muted);transition:transform var(--t-fast) var(--ease-out)}
+  .mrow__link:hover .mrow__chev{transform:translateX(3px);color:var(--text)}
+  @media (max-width:520px){
+    .mrow__link{grid-template-columns:3.25rem minmax(0,1fr) 18px}
+    .mrow__day{font-size:2rem}
+  }
+
+  /* Photos: real colour, fixed 4:3 so nothing reflows while they load. */
+  .shots{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;
+    padding:0 0 22px calc(4.5rem + clamp(14px,3vw,36px) + 4px);
+  }
+  @media (max-width:520px){ .shots{padding-left:0} }
+  .shot{margin:0;min-width:0}
+  .shot img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--panel)}
+  .shot figcaption{font-size:var(--fs-sm);color:var(--muted);margin-top:6px}
+  .rail{
+    display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,32%);gap:10px;
+    overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;
+  }
+  .rail .shot{scroll-snap-align:start}
+  @media (max-width:640px){ .rail{grid-auto-columns:78%} }
+
+  /* ── Games: the ink band ── */
+  .games{
+    background:var(--ink);color:var(--on-ink);
+    margin-top:clamp(56px,8vw,112px);
+    padding:clamp(56px,8vw,104px) 0;
+  }
+  .games .block__note{color:var(--on-ink-2)}
+  .glist{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));
+    gap:clamp(14px,2vw,24px);margin-top:clamp(8px,1vw,12px);
+  }
+  .game{
+    display:flex;flex-direction:column;gap:10px;
+    padding:clamp(22px,2.6vw,32px);
+    border-top:6px solid var(--gold);
+    background:rgba(246,245,240,.05);
+  }
+  .game__title{font-size:clamp(1.5rem,1.2rem + 1vw,2rem)}
+  .game__sum{color:var(--on-ink);max-width:52ch}
+  .game__at{color:var(--on-ink-2);font-size:.9688rem}
+  .game__go{align-self:flex-start;margin-top:auto}
+  .game__sum + .game__go,.game__at + .game__go{margin-top:14px}
+
+  /* ── Officers ── */
+  .olist{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));
+    column-gap:clamp(16px,2.5vw,32px);border-top:2px solid var(--text);
+  }
+  .officer{
+    display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;
+    padding:18px 0;border-bottom:1px solid var(--line);
+  }
+  .officer__ini{
+    display:grid;place-items:center;width:48px;height:48px;border-radius:50%;
+    background:var(--gold);color:var(--on-gold);
+    font-weight:720;font-stretch:110%;font-size:.9375rem;
+  }
+  .officer__id{display:grid;gap:2px;min-width:0}
+  .officer__name{font-size:1.125rem;overflow-wrap:anywhere}
+  .officer__role{color:var(--muted);font-size:.9375rem}
+  .officer__bio{grid-column:1 / -1;color:var(--muted);display:grid;gap:8px}
+
+  /* ── Footer ── */
+  .foot{margin-top:clamp(64px,9vw,128px);padding:clamp(56px,8vw,112px) 0 clamp(28px,4vw,44px)}
+  .foot__title{font-size:clamp(2.75rem,1rem + 7vw,7rem);max-width:12ch}
+  .foot__actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:clamp(24px,3.5vw,40px)}
+  .foot__small{margin-top:clamp(40px,6vw,72px);font-size:var(--fs-sm);color:var(--on-gold-2)}
+
+  @media print{
+    .hero,.foot{background:none}
+    .games{background:none;color:inherit}
+    .mrow__chev{display:none}
+  }
 </style>

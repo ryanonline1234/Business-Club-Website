@@ -1,0 +1,198 @@
+---
+/**
+ * The shell for the two public front doors, /about and /login: document head,
+ * the self-hosted face, the shared tokens and the few primitives both pages
+ * use (top bar, buttons, wordmark). Each page keeps its own composition.
+ *
+ * DESIGN (2026-12-02, replaces "Bold Graphic v2" on /about and the Warm card
+ * on /login; the portal behind sign-in keeps global.css):
+ *   · ONE FACE. Mona Sans, variable in weight AND width, self-hosted from
+ *     @fontsource-variable/mona-sans (no runtime font requests). Width is the
+ *     hierarchy tool: display set wide (wdth 118), headings 108, reading text
+ *     100. Mixed case everywhere; no tracked all-caps labels.
+ *   · TWO GROUNDS AND AN INK. The club's gold is a flat plane (the hero, the
+ *     footer) that does not flip in dark mode; paper is the reading ground and
+ *     does flip. Gold is never text on paper: the text-safe gold is --gold-ink.
+ *   · SQUARE PANELS, ROUND CONTROLS. Panels and plates have no radius; only
+ *     things you press are pills, so a control always looks like one.
+ *   · ONE MOTION MOMENT. The hero lines rise once on load (CSS only, skipped
+ *     under reduced motion). Everything else is static except hover and press.
+ * The noindex meta below pairs with the X-Robots-Tag header from middleware.
+ */
+import '@fontsource-variable/mona-sans/wdth.css';
+import monaWoff2 from '@fontsource-variable/mona-sans/files/mona-sans-latin-wdth-normal.woff2?url';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+const { title, description } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <!-- The browser chrome joins the gold plane both pages open on. -->
+  <meta name="theme-color" content="#C5B358" />
+  {description && <meta name="description" content={description} />}
+  <title>{title}</title>
+  <link rel="preload" as="font" type="font/woff2" href={monaWoff2} crossorigin />
+</head>
+<body>
+  <slot />
+</body>
+</html>
+
+<style is:global>
+:root{
+  color-scheme:light dark;
+
+  /* The gold plane: the club's colour, the same in both themes. */
+  --gold:#C5B358;
+  --on-gold:#16150F;          /* 8.7:1 on --gold */
+  --on-gold-2:#3F3818;        /* 5.6:1 on --gold */
+
+  /* Paper: the reading ground. Flips in dark mode. */
+  --paper:#F6F5F0;
+  --panel:#FFFFFF;
+  --text:#16150F;             /* 16.8:1 on paper */
+  --muted:#5D594B;            /* 6.4:1 on paper */
+  --line:rgba(22,21,15,.14);
+  --line-strong:rgba(22,21,15,.55);
+  --gold-ink:#6A5A1E;         /* gold as text on paper: 6.2:1 */
+
+  /* Ink: the one dark plane in light mode (the games band, buttons). */
+  --ink:#16150F;
+  --on-ink:#F6F5F0;
+  --on-ink-2:#B9B5A6;         /* 8.9:1 on --ink */
+
+  --face:'Mona Sans Variable','Mona Sans','Helvetica Neue',Arial,sans-serif;
+
+  /* One scale, ratio 1.25 from a 17px reading size, plus the display size,
+     which answers to the viewport rather than the ratio. */
+  --fs-sm:.875rem;
+  --fs-body:1.0625rem;
+  --fs-lead:clamp(1.125rem,1rem + .45vw,1.375rem);
+  --fs-h3:1.375rem;
+  --fs-h2:clamp(1.75rem,1.2rem + 2.2vw,2.75rem);
+  --fs-display:clamp(3.25rem,18.5vw,9rem);
+
+  --ease-out:cubic-bezier(.16,1,.3,1);
+  --t-fast:160ms;
+
+  --gut:clamp(20px,4.5vw,56px);
+  --frame:1200px;
+}
+
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#141411;
+    --panel:#1D1C18;
+    --text:#EFEDE5;           /* 15.7:1 */
+    --muted:#AAA696;          /* 7.6:1 */
+    --line:rgba(239,237,229,.13);
+    --line-strong:rgba(239,237,229,.5);
+    --gold-ink:#D8C981;       /* 11.1:1 */
+    --ink:#24231E;            /* the games band lifts off the dark paper */
+    --on-ink:#EFEDE5;
+    --on-ink-2:#B3AF9F;
+  }
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--text);
+  font-family:var(--face);
+  font-size:var(--fs-body);
+  font-weight:420;
+  font-stretch:100%;
+  line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
+img,svg{display:block;max-width:100%}
+h1,h2,h3,p,ul,ol,figure{margin:0}
+ul,ol{list-style:none;padding:0}
+a{color:inherit}
+::selection{background:var(--gold);color:var(--on-gold)}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+
+.wrap{width:100%;max-width:var(--frame);margin:0 auto;padding-inline:var(--gut)}
+
+/* Display and heading voices: the same face, wider and heavier. */
+.display{
+  font-weight:820;font-stretch:118%;
+  line-height:.88;letter-spacing:-.035em;
+  font-synthesis:none;
+}
+.heading{
+  font-weight:720;font-stretch:108%;
+  line-height:1.05;letter-spacing:-.02em;
+}
+
+/* ── Top bar ─────────────────────────────────────────────────────────── */
+.bar{
+  display:flex;align-items:center;gap:clamp(12px,2.5vw,28px);
+  padding-top:clamp(14px,2.2vw,22px);padding-bottom:clamp(14px,2.2vw,22px);
+}
+.mark{
+  display:inline-flex;align-items:center;gap:10px;
+  margin-right:auto;text-decoration:none;
+  font-weight:720;font-stretch:112%;letter-spacing:-.01em;
+  font-size:1rem;line-height:1;
+}
+.mark svg{width:28px;height:28px;flex:none}
+.bar__link{
+  font-weight:560;font-size:.9375rem;text-decoration:none;
+  text-underline-offset:.25em;
+  display:inline-flex;align-items:center;min-height:44px;
+}
+.bar__link:hover{text-decoration:underline;text-decoration-thickness:2px}
+@media (max-width:420px){ .bar__link.hide-sm{display:none} }
+
+/* ── Buttons: pills, so a control always looks pressable ─────────────── */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  min-height:48px;padding:12px 22px;
+  border-radius:999px;border:2px solid var(--text);
+  background:var(--text);color:var(--paper);
+  font:inherit;font-weight:640;font-size:.9688rem;font-stretch:104%;
+  line-height:1.1;text-decoration:none;text-align:center;
+  cursor:pointer;touch-action:manipulation;
+  transition:background-color var(--t-fast) var(--ease-out),color var(--t-fast) var(--ease-out),border-color var(--t-fast) var(--ease-out),transform var(--t-fast) var(--ease-out);
+}
+.btn:hover{background:transparent;color:var(--text)}
+.btn:active{transform:translateY(1px) scale(.985)}
+/* On the gold plane the ink is fixed: it does not flip with the theme. */
+.on-gold .btn{background:var(--on-gold);border-color:var(--on-gold);color:var(--gold)}
+.on-gold .btn:hover{background:transparent;color:var(--on-gold)}
+.btn--line{background:transparent;color:var(--text);border-color:currentColor}
+.btn--line:hover{background:var(--text);border-color:var(--text);color:var(--paper)}
+.on-gold .btn--line{background:transparent;color:var(--on-gold);border-color:var(--on-gold)}
+.on-gold .btn--line:hover{background:var(--on-gold);color:var(--gold)}
+.btn--gold{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
+.btn--gold:hover{background:transparent;color:var(--gold)}
+.btn--sm{min-height:44px;padding:9px 18px;font-size:.9063rem}
+
+/* ── The gold plane ──────────────────────────────────────────────────── */
+.on-gold{background:var(--gold);color:var(--on-gold)}
+.on-gold ::selection{background:var(--on-gold);color:var(--gold)}
+
+/* The one motion moment: each display line rises out of its own clip. */
+.rise{display:block;overflow:hidden;padding-bottom:.06em;margin-bottom:-.06em}
+.rise > span{display:inline-block}
+@media screen and (prefers-reduced-motion:no-preference){
+  .rise > span{animation:rise 900ms var(--ease-out) both}
+  .rise:nth-child(2) > span{animation-delay:70ms}
+  .rise:nth-child(3) > span{animation-delay:140ms}
+  .fade-late{animation:fade 600ms var(--ease-out) 380ms both}
+}
+@keyframes rise{from{transform:translateY(104%)}to{transform:none}}
+@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+</style>
