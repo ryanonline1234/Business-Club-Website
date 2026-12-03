@@ -834,7 +834,7 @@ alter table public.attendance
 -- Any Google account can create a Supabase user here, and the anon key is
 -- public (Scratchy's client bundle ships it), so that was an open path to
 -- officer access — member emails, attendance, every write. Found in the
--- 2026-12-02 lockdown audit. No sign it was used: the only non-school
+-- 2026-12-02 lockdown audit; applied the same day. No sign it was used: the only non-school
 -- profile is the owner's own test account, and every officer row is a
 -- known school account.
 -- After this, the remaining profiles policies are: own-row SELECT, officer

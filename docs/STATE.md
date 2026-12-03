@@ -4,7 +4,7 @@ Where the project is **right now** and what to do next. Overwrite this file in
 place; do not append history to it — history lives in git and
 [REBUILD-PLAN.md](REBUILD-PLAN.md).
 
-_Last refreshed: 2026-12-02._
+_Last refreshed: 2026-12-02 (after the lockdown deploy)._
 
 ---
 
@@ -16,7 +16,7 @@ _Last refreshed: 2026-12-02._
 | Vercel project | `mitty-business-club` (team `ryanonline1234s-projects`) |
 | Repo | `ryanonline1234/Business-Club-Website` (renamed 2026-08-13 from `Business-Club-Finance-Helper`) |
 | Branch | `rebuild/mbc-portal` — **identical to `main`**; deploys go out from either |
-| Schema | `supabase-schema.sql` STEPs 0–20 applied (STEP 20's `events.slides_url` confirmed present 2026-10-26). **STEP 21** (manual check-in: `attendance.method` allows `'manual'`, new `checked_in_by`) applied 2026-11-11, before its code deployed. **STEP 22** (drop the archived FitTrack app's `profiles_owner` policy, a privilege-escalation hole) written 2026-12-02 and **not yet applied** — safe on either side of a deploy |
+| Schema | `supabase-schema.sql` STEPs 0–20 applied (STEP 20's `events.slides_url` confirmed present 2026-10-26). **STEP 21** (manual check-in: `attendance.method` allows `'manual'`, new `checked_in_by`) applied 2026-11-11, before its code deployed. **STEP 22** (drop the archived FitTrack app's `profiles_owner` policy, a privilege-escalation hole) applied 2026-12-02 via the Supabase MCP, before the deploy; confirmed gone from `pg_policy` |
 
 The app is in real use. As of 2026-10-26: **116 profiles** (5 officers), 2 real
 meetings (Sep 30 and Oct 14, 2026; plus 2 cancelled tests; the owner created
@@ -42,7 +42,7 @@ button. If an officer says an officer feature is missing, check for the gold
 "Viewing as a student" banner first — in the function logs,
 `POST /api/preview 200` = *some* officer entered the preview, `303` = left it.
 
-## In flight (2026-12-02) — committed locally, NOT pushed, STEP 22 NOT applied
+## Lockdown and new front doors (2026-12-02) — live
 
 Owner request: "ensure nothing is scrapeable/accessible from the web" and
 modernize the landing/about page with a different font, kept "flashy and
@@ -71,9 +71,16 @@ impressive with animations".
   footer line scrubs open. Reduced motion and no-JS both give a complete
   static page.
 
-To ship: apply STEP 22 (Supabase SQL editor or MCP), push `rebuild/mbc-portal`
-to `main`, then check signed out: `/robots.txt`, the `X-Robots-Tag` header on
-`/about` and on `/styles/global.css`, `/about` shows no names.
+Shipped 2026-12-02 on the owner's OK: STEP 22 applied first, then
+`c088495` pushed to `main` and `rebuild/mbc-portal` (live ~42s later).
+Checked in production signed out: `robots.txt` served, `X-Robots-Tag` on
+pages, API, activities, redirects AND static files (so `vercel.json`'s
+header works with this build), `/about` sends `private, no-store` and
+renders no names or emails, officer activities and `/members` redirect to
+`/login`, write APIs answer 401; both pages render in Mona Sans with no
+overflow or console errors at phone and desktop, light and dark. Not yet
+seen: `/about` signed in on production (checked locally with a temporary
+fake member session, removed), and the motion on a real phone.
 
 ## What exists
 
@@ -163,7 +170,14 @@ titles now, not permission levels.
 
 ## Next actions
 
-Besides shipping the In-flight work above, these are choices, roughly in the order that pays off.
+These are choices, roughly in the order that pays off. Open from the
+2026-12-02 audit, each awaiting the owner: the `/members` roster shows every
+member's name and email to any signed-in student (rec: officers only); the
+owner's personal gmail is an approved admin, so `/about` counts 6 officers and
+lists him twice (rec: make it a member); Scratchy's `scratchy_screenshots`
+bucket in this shared project is listable by anyone (rec: lock it down from a
+Scratchy session); Vercel Firewall's AI-bot rule would enforce what
+`robots.txt` only asks (rec: turn it on).
 
 1. **Paste slides links** into both meetings (meeting page → Edit details),
    shared as "Anyone with the link" now that they're public. Sep 30: the
