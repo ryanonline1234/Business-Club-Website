@@ -4,7 +4,7 @@ Where the project is **right now** and what to do next. Overwrite this file in
 place; do not append history to it — history lives in git and
 [REBUILD-PLAN.md](REBUILD-PLAN.md).
 
-_Last refreshed: 2026-11-11._
+_Last refreshed: 2026-12-02._
 
 ---
 
@@ -16,7 +16,7 @@ _Last refreshed: 2026-11-11._
 | Vercel project | `mitty-business-club` (team `ryanonline1234s-projects`) |
 | Repo | `ryanonline1234/Business-Club-Website` (renamed 2026-08-13 from `Business-Club-Finance-Helper`) |
 | Branch | `rebuild/mbc-portal` — **identical to `main`**; deploys go out from either |
-| Schema | `supabase-schema.sql` STEPs 0–20 applied (STEP 20's `events.slides_url` confirmed present 2026-10-26). **STEP 21** (manual check-in: `attendance.method` allows `'manual'`, new `checked_in_by`) applied 2026-11-11, before its code deployed |
+| Schema | `supabase-schema.sql` STEPs 0–20 applied (STEP 20's `events.slides_url` confirmed present 2026-10-26). **STEP 21** (manual check-in: `attendance.method` allows `'manual'`, new `checked_in_by`) applied 2026-11-11, before its code deployed. **STEP 22** (drop the archived FitTrack app's `profiles_owner` policy, a privilege-escalation hole) written 2026-12-02 and **not yet applied** — safe on either side of a deploy |
 
 The app is in real use. As of 2026-10-26: **116 profiles** (5 officers), 2 real
 meetings (Sep 30 and Oct 14, 2026; plus 2 cancelled tests; the owner created
@@ -41,6 +41,39 @@ dashboard (`/members?add=1#add-members` opens it) and its toggle looks like a
 button. If an officer says an officer feature is missing, check for the gold
 "Viewing as a student" banner first — in the function logs,
 `POST /api/preview 200` = *some* officer entered the preview, `303` = left it.
+
+## In flight (2026-12-02) — committed locally, NOT pushed, STEP 22 NOT applied
+
+Owner request: "ensure nothing is scrapeable/accessible from the web" and
+modernize the landing/about page with a different font, kept "flashy and
+impressive with animations".
+
+- **Lockdown audit.** Signed out, every API route answers 401/403, officer
+  activities redirect to `/login`, and the anon key (public: Scratchy's
+  client bundle ships it) reads zero rows from every table. One real hole:
+  the archived FitTrack app had added `profiles_owner` (FOR ALL,
+  `id = auth.uid()`) to our `profiles`, so any Google account could
+  self-approve or delete-and-reinsert itself as admin through the REST API.
+  STEP 22 drops it; no sign it was ever used. Details:
+  [KNOWN-GAPS.md](KNOWN-GAPS.md#robots-noindex-and-the-shared-supabase-project-2026-12-02-lockdown).
+- **No indexing.** `robots.txt` (AI crawlers named), robots meta on every
+  page, `X-Robots-Tag` from middleware (checked locally on pages, API,
+  activities, redirects) and from `vercel.json` for static files (unverified
+  until deployed).
+- **Officer names members-only.** `/about` shows names, roles and bios only to
+  an approved signed-in member; signed out it shows the officer count.
+  Meeting pages and slides stay public (2026-10-26 decision, unchanged).
+- **Redesign.** `/about` and `/login` share `layouts/PublicLayout.astro`:
+  Mona Sans (self-hosted, width axis), the club gold as a flat plane, a
+  next/latest-meeting card, meetings linked to their pages, the public games.
+  Motion: the title stretches open on load and swells under the pointer; a
+  ticker band speeds up and reverses with the scroll; scroll reveals; the
+  footer line scrubs open. Reduced motion and no-JS both give a complete
+  static page.
+
+To ship: apply STEP 22 (Supabase SQL editor or MCP), push `rebuild/mbc-portal`
+to `main`, then check signed out: `/robots.txt`, the `X-Robots-Tag` header on
+`/about` and on `/styles/global.css`, `/about` shows no names.
 
 ## What exists
 
@@ -120,8 +153,8 @@ sheets) or the meeting page.
 
 Portal (signed-in, "Warm & Mobile-First" design): home, Meetings (public, see
 above), `/attendance`, `/members` with roster + approval queue + add-by-email,
-`/announcements`. Public: `/about` (the Bold-poster showpiece), `/login`,
-`/checkin`, `/join` (the permanent recruiting QR).
+`/announcements`. Public: `/about` and `/login` (the Mona Sans front doors,
+see In flight), `/checkin`, `/join` (the permanent recruiting QR).
 
 Access: Google OAuth, school domains only (`@mittymonarch.com`,
 `@mitty.com`), **auto-approved at signup**; officers moderate after the fact.
@@ -130,7 +163,7 @@ titles now, not permission levels.
 
 ## Next actions
 
-Nothing is half-finished; these are choices, roughly in the order that pays off.
+Besides shipping the In-flight work above, these are choices, roughly in the order that pays off.
 
 1. **Paste slides links** into both meetings (meeting page → Edit details),
    shared as "Anyone with the link" now that they're public. Sep 30: the
@@ -146,9 +179,9 @@ Nothing is half-finished; these are choices, roughly in the order that pays off.
    not the Lab. Same for the Oct 27 meeting: Vegas on a Budget was checked
    signed out (listed, team sheet runs, fonts load, presenter page → sign-in);
    the presenter page as a real officer is unchecked.
-3. **Put real content on `/about`.** The design is built and empty. One past
-   meeting with a recap, a photo or two, and officer bios turns the
-   placeholder into the record — recap and photos from `/meetings/[id]` now
+3. **Put real content on `/about`.** One meeting has a recap (the Dec 2
+   one); none has photos; no officer has a bio. A recap and a photo or two
+   per meeting, and officer bios, fill it out — recap and photos from `/meetings/[id]` now
    (iPad photos included), bios from each officer's own row on `/members`. See [ABOUT-CONTENT-GUIDE.md](ABOUT-CONTENT-GUIDE.md).
 4. **Verify on a real iPad** what couldn't be checked from here: photo
    orientation after the on-device shrink, HEIC from the Files app vs the

@@ -1,15 +1,15 @@
 # /about Content Guide
 
 How the public page ([`about.astro`](../club-dashboard-astro/src/pages/about.astro))
-turns database rows into "the record," and what good content looks like. The
-design came from an external agent pass (commit `84d8565`); the target look was
-shared as a placeholder-filled preview (hyperagent.com share, 2026-08-13 —
-link-rotted by now, essentials captured here).
+turns database rows into the club's record, and what good content looks like.
+Redesigned 2026-12-02 (Mona Sans, shared with `/login` through
+`layouts/PublicLayout.astro`); the first design came from an external agent
+pass (commit `84d8565`), and its placeholder mock still teaches the content
+voice below.
 
-**The premise, from the mock's own manifesto:** *"Every event on this page
-actually happened — dated, filed, and written up by the officers who ran it.
-If it's not on the record, we didn't do it. That's the whole pitch."* Content
-should live up to that: real events, real numbers, real photos.
+**The premise:** every meeting on the page actually happened, and each one
+links to its own public page. Content should live up to that: real meetings,
+real numbers, real photos.
 
 ---
 
@@ -17,15 +17,15 @@ should live up to that: real events, real numbers, real photos.
 
 | Section on the page | Fed by | Officer action |
 |---|---|---|
-| Masthead, live PT clock, season, tape, seal | Computed | Nothing |
-| SEC. 00 · The Pitch (manifesto) | Hardcoded copy + **newest photo with no `event_id`** as the duotone plate | Upload one great atmospheric shot *unattached* |
-| Giant numeral + stats strip | Counts of events / photos / officers | Nothing — derived |
-| Broadsheet write-ups (drop cap, big date slab, № numbering) | Past events **with `recap` text**, newest first | Write the recap on the meeting's page: `/meetings` → the meeting → Recap |
-| Photo stamps inside a write-up | `photos` rows with that `event_id` | Upload on the meeting's page (`/meetings/[id]` → Photos), give each a short `caption` |
-| "More from the season" compact rows | Past events **without** a recap | Automatic |
-| "Around the club" drag-rail | The *other* unattached photos | More unattached uploads |
-| SEC. 02 · Officers | `profiles` where role admin/treasurer, status approved | Each officer writes `bio` on `/members` |
-| SEC. 03 · Footer + colophon | Hardcoded | Nothing |
+| Hero title and lede | Hardcoded | Nothing |
+| Next / latest meeting card | The next active meeting, else the newest past one | Create the meeting on `/meetings` |
+| Ticker band | Computed from the facts below (meeting count, games, recent titles) | Nothing |
+| Meetings list (one row per meeting, links to `/meetings/[id]`) | Past active/completed events, newest first, with `recap` text under the title when present | Write the recap on the meeting's page: `/meetings` → the meeting → Recap |
+| Photos under a meeting row | `photos` rows with that `event_id` | Upload on the meeting's page (`/meetings/[id]` → Photos), give each a short `caption` |
+| "Around the club" rail | Photos with no `event_id` | Upload unattached |
+| Games from our meetings | `audience: 'public'` activities in `src/lib/activities.ts`, with the meeting each was played at | Add an activity (code, by commit) |
+| Who runs it | Signed out: the officer count. Signed-in members: `profiles` where role admin/treasurer, status approved | Each officer writes `bio` on `/members` |
+| Footer | Hardcoded | Nothing |
 
 Everything fails soft: pre-migration databases render events/officers minus the
 missing columns, never a 500.
@@ -47,17 +47,18 @@ officers — and its fake content is a deliberate style guide:
   the spring speaker series."
 - A blank line = paragraph break (each line break starts a new `<p>`).
 
-**Captions** — they render as black/gold stamps on the photos, so write them
-like stamps: short, dry, specific. The mock's best: *"THE LEDGER. EVERY
+**Captions** — they render under each photo (2026-12-02 redesign), so keep
+them short, dry and specific. The mock's best: *"THE LEDGER. EVERY
 DOLLAR, BOTH DIRECTIONS."* / *"PREP TABLE, TWENTY MINUTES BEFORE DOORS."*
 
-**Officer bios** — the mock's format, worth copying: class year first, then one
+**Officer bios** — shown to signed-in members only since 2026-12-02 (no student
+names on the public page). The mock's format, worth copying: class year first, then one
 personality-forward sentence about what they actually do. *"Sophomore. Counts
 every dollar twice. The ledger in the photos above is his handwriting."*
 1–3 sentences; longer gets truncated by design pressure, not code.
 
 **Categories** — one word (`Meeting`, `Speaker`, `Fundraiser`, `Showcase`,
-`Workshop`); they render in the bordered chips on write-ups and rows.
+`Workshop`); a category other than `Meeting` shows before the date on its row.
 
 **Photos** — everything renders in gold duotone (full color on hover), so
 ordinary phone photos land on-palette automatically. Shoot candid and

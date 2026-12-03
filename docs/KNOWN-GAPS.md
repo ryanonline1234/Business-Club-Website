@@ -125,11 +125,34 @@ a signed QR token verifies; the meeting pages are covered below), and
 `supabaseAdmin` can see everything. What keeps it safe is that its queries
 name only the columns the public may see:
 
-- `events` → `id, title, start_time, category, recap` (never `created_by`;
-  `id` is used only for the server-side photo join and never reaches the DOM)
+- `events` → `id, title, start_time, category, recap` (never `created_by`,
+  `location` or `description`); `id` is rendered only as a `/meetings/<id>`
+  link, the same ids `/meetings` already lists
 - `photos` → `storage_path, caption, event_id` (never `uploaded_by`)
-- `profiles` → `name, role, bio`, filtered to **approved officers only** —
-  never email, never member rows, never member counts, never attendance
+- `profiles` → signed out, a **count** of approved officers and nothing else.
+  `name, role, bio` of approved officers load only for an approved signed-in
+  member (2026-12-02 lockdown: no student names readable signed out). Never
+  email, never member rows, never member counts, never attendance. Because
+  the page varies by session it is sent `private, no-store`, never CDN-cached
+
+### Robots, noindex and the shared Supabase project (2026-12-02 lockdown)
+
+**Severity: informational.** `public/robots.txt` disallows every crawler and
+names the AI ones; every page sets a `noindex, nofollow` robots meta;
+`src/middleware.ts` adds `X-Robots-Tag` to every server response and
+`vercel.json` sets it for static files. These are requests that well-behaved
+crawlers honor, not access control: sign-in, the page select lists above and
+RLS are the protection.
+
+The Supabase project is **shared** with other apps (archived FitTrack tables,
+Scratchy's `scratchy` schema and `scratchy_screenshots` bucket), and
+Scratchy's client bundle ships the anon key, so treat the anon key as public.
+Checked 2026-12-02 with that key: every club table returns zero rows,
+`club-photos` lists nothing. FitTrack's migration had added a
+`profiles_owner` policy that let any signed-in Supabase user write their own
+profiles row (self-approve, or delete and re-insert as admin); STEP 22 in
+`supabase-schema.sql` drops it. Before adding any policy to a club table,
+check that another app's migration has not already added one.
 
 **The meeting pages are public too (owner decision, 2026-10-26)**, so that a
 meeting's slides and activities open without signing in. For a visitor who is
